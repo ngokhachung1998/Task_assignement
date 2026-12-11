@@ -1,0 +1,724 @@
+// Hệ thống quản lý và giao việc nội bộ - Prisma schema
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============ ENUMS ============
+enum AccountStatus {
+  ACTIVE
+  LOCKED
+  INACTIVE
+}
+
+enum EmploymentStatus {
+  WORKING
+  RESIGNED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  PENDING_APPROVAL
+  COMPLETED
+  REJECTED
+  ON_HOLD
+  CANCELLED
+}
+
+enum ParticipantRole {
+  OWNER
+  COLLABORATOR
+  SUPERVISOR
+  APPROVER
+}
+
+enum TargetType {
+  USER
+  DEPARTMENT
+  TEAM
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+}
+
+enum Decision {
+  APPROVED
+  REJECTED
+}
+
+enum DocumentCategory {
+  ASSIGNMENT
+  EXECUTION
+  ACCEPTANCE
+}
+
+enum ApproverType {
+  ASSIGNER
+  DEPT_MANAGER
+  DIRECT_MANAGER
+  SPECIFIC_USER
+}
+
+enum FieldType {
+  TEXT
+  TEXTAREA
+  NUMBER
+  DATE
+  SELECT
+  CHECKBOX
+}
+
+enum ReminderKind {
+  DUE_SOON
+  OVERDUE
+}
+
+enum ReminderScope {
+  SYSTEM
+  TASK_TYPE
+  USER
+  TASK
+}
+
+// ============ 1. TỔ CHỨC & NHÂN SỰ ============
+model Department {
+  id        String       @id @default(uuid()) @db.Uuid
+  code      String       @unique
+  name      String
+  parentId  String?      @map("parent_id") @db.Uuid
+  parent    Department?  @relation("DeptTree", fields: [parentId], references: [id])
+  children  Department[] @relation("DeptTree")
+  managerId String?      @map("manager_id") @db.Uuid
+  manager   User?        @relation("DeptManager", fields: [managerId], references: [id])
+  isActive  Boolean      @default(true) @map("is_active")
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  users User[]  @relation("UserDept")
+  teams Team[]
+  tasks Task[]
+
+  @@map("departments")
+}
+
+model Position {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  level     Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  users     User[]
+
+  @@map("positions")
+}
+
+model User {
+  id               String           @id @default(uuid()) @db.Uuid
+  username         String           @unique
+  email            String?          @unique
+  passwordHash     String           @map("password_hash")
+  fullName         String           @map("full_name")
+  phone            String?
+  departmentId     String?          @map("department_id") @db.Uuid
+  department       Department?      @relation("UserDept", fields: [departmentId], references: [id])
+  positionId       String?          @map("position_id") @db.Uuid
+  position         Position?        @relation(fields: [positionId], references: [id])
+  managerId        String?          @map("manager_id") @db.Uuid
+  manager          User?            @relation("DirectManager", fields: [managerId], references: [id])
+  subordinates     User[]           @relation("DirectManager")
+  accountStatus    AccountStatus    @default(ACTIVE) @map("account_status")
+  employmentStatus EmploymentStatus @default(WORKING) @map("employment_status")
+  failedLoginCount Int              @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?        @map("locked_until") @db.Timestamptz
+  lastLoginAt      DateTime?        @map("last_login_at") @db.Timestamptz
+  lastSeenAt       DateTime?        @map("last_seen_at") @db.Timestamptz
+  mustChangePassword Boolean        @default(false) @map("must_change_password")
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+
+  roles              UserRole[]
+  sessions           UserSession[]
+  loginHistory       LoginHistory[]
+  resetTokens        PasswordResetToken[]
+  managedDepartments Department[]         @relation("DeptManager")
+  teamsLed           Team[]               @relation("TeamLeader")
+  teamMemberships    TeamMember[]
+  tasksAssigned      Task[]               @relation("TaskAssigner")
+  participations     TaskParticipant[]
+  notifications      Notification[]       @relation("NotifRecipient")
+
+  @@map("users")
+}
+
+model Team {
+  id           String       @id @default(uuid()) @db.Uuid
+  name         String
+  departmentId String?      @map("department_id") @db.Uuid
+  department   Department?  @relation(fields: [departmentId], references: [id])
+  leaderId     String?      @map("leader_id") @db.Uuid
+  leader       User?        @relation("TeamLeader", fields: [leaderId], references: [id])
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  members      TeamMember[]
+
+  @@map("teams")
+}
+
+model TeamMember {
+  teamId String @map("team_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  team   Team   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([teamId, userId])
+  @@map("team_members")
+}
+
+// ============ 2. XÁC THỰC & PHÂN QUYỀN ============
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  name        String
+  description String?
+  isSystem    Boolean          @default(false) @map("is_system")
+  permissions RolePermission[]
+  users       UserRole[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  code        String           @unique
+  module      String
+  description String
+  roles       RolePermission[]
+
+  @@map("permissions")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model UserSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokenHash String    @map("refresh_token_hash")
+  ip               String?
+  userAgent        String?   @map("user_agent")
+  rememberMe       Boolean   @default(false) @map("remember_me")
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  lastUsedAt       DateTime  @default(now()) @map("last_used_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("user_sessions")
+}
+
+model LoginHistory {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String?  @map("user_id") @db.Uuid
+  user            User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  usernameAttempt String   @map("username_attempt")
+  ip              String?
+  userAgent       String?  @map("user_agent")
+  success         Boolean
+  failureReason   String?  @map("failure_reason")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, createdAt])
+  @@map("login_history")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  usedAt    DateTime? @map("used_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("password_reset_tokens")
+}
+
+// Yêu cầu cấp lại mật khẩu gửi tới quản trị viên khi chưa cấu hình SMTP
+model PasswordResetRequest {
+  id         String    @id @default(uuid()) @db.Uuid
+  username   String
+  userId     String?   @map("user_id") @db.Uuid
+  note       String?
+  ip         String?
+  handledBy  String?   @map("handled_by") @db.Uuid
+  handledAt  DateTime? @map("handled_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("password_reset_requests")
+}
+
+// ============ 3. CẤU HÌNH CÔNG VIỆC ============
+model TaskType {
+  id                     String                     @id @default(uuid()) @db.Uuid
+  code                   String                     @unique
+  name                   String
+  description            String?
+  workflowId             String?                    @map("workflow_id") @db.Uuid
+  workflow               ApprovalWorkflow?          @relation(fields: [workflowId], references: [id])
+  requiresProgressReport Boolean                    @default(false) @map("requires_progress_report")
+  isRecurring            Boolean                    @default(false) @map("is_recurring")
+  allowCustomApprover    Boolean                    @default(true) @map("allow_custom_approver")
+  isActive               Boolean                    @default(true) @map("is_active")
+  createdAt              DateTime                   @default(now()) @map("created_at") @db.Timestamptz
+  fields                 TaskTypeField[]
+  requiredDocuments      TaskTypeRequiredDocument[]
+  tasks                  Task[]
+  templates              TaskTemplate[]
+
+  @@map("task_types")
+}
+
+model TaskTypeField {
+  id         String    @id @default(uuid()) @db.Uuid
+  taskTypeId String    @map("task_type_id") @db.Uuid
+  taskType   TaskType  @relation(fields: [taskTypeId], references: [id], onDelete: Cascade)
+  fieldKey   String    @map("field_key")
+  label      String
+  fieldType  FieldType @map("field_type")
+  isRequired Boolean   @default(false) @map("is_required")
+  options    Json?
+  sortOrder  Int       @default(0) @map("sort_order")
+
+  @@unique([taskTypeId, fieldKey])
+  @@map("task_type_fields")
+}
+
+model TaskTypeRequiredDocument {
+  id         String           @id @default(uuid()) @db.Uuid
+  taskTypeId String           @map("task_type_id") @db.Uuid
+  taskType   TaskType         @relation(fields: [taskTypeId], references: [id], onDelete: Cascade)
+  category   DocumentCategory
+  name       String
+  isRequired Boolean          @default(true) @map("is_required")
+
+  @@map("task_type_required_documents")
+}
+
+model Priority {
+  id        String @id @default(uuid()) @db.Uuid
+  code      String @unique
+  name      String
+  color     String
+  sortOrder Int    @default(0) @map("sort_order")
+  tasks     Task[]
+
+  @@map("priorities")
+}
+
+model TaskStatusConfig {
+  code      TaskStatus @id
+  name      String
+  color     String
+  sortOrder Int        @map("sort_order")
+
+  @@map("task_statuses")
+}
+
+model ApprovalWorkflow {
+  id          String                 @id @default(uuid()) @db.Uuid
+  name        String
+  description String?
+  steps       ApprovalWorkflowStep[]
+  taskTypes   TaskType[]
+
+  @@map("approval_workflows")
+}
+
+model ApprovalWorkflowStep {
+  id             String           @id @default(uuid()) @db.Uuid
+  workflowId     String           @map("workflow_id") @db.Uuid
+  workflow       ApprovalWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  stepOrder      Int              @map("step_order")
+  name           String
+  approverType   ApproverType     @map("approver_type")
+  approverUserId String?          @map("approver_user_id") @db.Uuid
+
+  @@unique([workflowId, stepOrder])
+  @@map("approval_workflow_steps")
+}
+
+model TaskTemplate {
+  id         String    @id @default(uuid()) @db.Uuid
+  taskTypeId String    @map("task_type_id") @db.Uuid
+  taskType   TaskType  @relation(fields: [taskTypeId], references: [id])
+  title      String
+  payload    Json
+  createdBy  String    @map("created_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  recurrence RecurrenceRule?
+
+  @@map("task_templates")
+}
+
+model RecurrenceRule {
+  id             String       @id @default(uuid()) @db.Uuid
+  taskTemplateId String       @unique @map("task_template_id") @db.Uuid
+  template       TaskTemplate @relation(fields: [taskTemplateId], references: [id], onDelete: Cascade)
+  frequency      String // DAILY | WEEKLY | MONTHLY
+  interval       Int          @default(1)
+  durationDays   Int          @default(1) @map("duration_days")
+  nextRunAt      DateTime     @map("next_run_at") @db.Timestamptz
+  isActive       Boolean      @default(true) @map("is_active")
+
+  @@map("recurrence_rules")
+}
+
+// ============ 4. CÔNG VIỆC & PHÂN CÔNG ============
+model Task {
+  id                  String     @id @default(uuid()) @db.Uuid
+  code                String     @unique
+  title               String
+  taskTypeId          String     @map("task_type_id") @db.Uuid
+  taskType            TaskType   @relation(fields: [taskTypeId], references: [id])
+  description         String?
+  objective           String?
+  expectedOutput      String?    @map("expected_output")
+  acceptanceCriteria  String?    @map("acceptance_criteria")
+  internalNote        String?    @map("internal_note")
+  assignerId          String     @map("assigner_id") @db.Uuid
+  assigner            User       @relation("TaskAssigner", fields: [assignerId], references: [id])
+  departmentId        String?    @map("department_id") @db.Uuid
+  department          Department? @relation(fields: [departmentId], references: [id])
+  priorityId          String     @map("priority_id") @db.Uuid
+  priority            Priority   @relation(fields: [priorityId], references: [id])
+  status              TaskStatus @default(TODO)
+  statusBeforeHold    TaskStatus? @map("status_before_hold")
+  progressPercent     Int        @default(0) @map("progress_percent")
+  assignedAt          DateTime   @default(now()) @map("assigned_at") @db.Timestamptz
+  startDate           DateTime?  @map("start_date") @db.Timestamptz
+  dueAt               DateTime   @map("due_at") @db.Timestamptz
+  completedAt         DateTime?  @map("completed_at") @db.Timestamptz
+  isRework            Boolean    @default(false) @map("is_rework")
+  parentTaskId        String?    @map("parent_task_id") @db.Uuid
+  parent              Task?      @relation("SubTasks", fields: [parentTaskId], references: [id])
+  children            Task[]     @relation("SubTasks")
+  customFields        Json       @default("{}") @map("custom_fields")
+  approvalSteps       Json       @default("[]") @map("approval_steps") // snapshot [{order,name,approverId}]
+  currentApprovalStep Int        @default(0) @map("current_approval_step")
+  currentApproverId   String?    @map("current_approver_id") @db.Uuid
+  reminderOffsets     Int[]      @default([]) @map("reminder_offsets") // phút trước hạn, riêng công việc
+  rowVersion          Int        @default(1) @map("row_version")
+  createdBy           String     @map("created_by") @db.Uuid
+  updatedBy           String?    @map("updated_by") @db.Uuid
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  deletedAt           DateTime?  @map("deleted_at") @db.Timestamptz
+
+  targets         TaskAssignmentTarget[]
+  participants    TaskParticipant[]
+  transfers       TaskTransfer[]
+  statusHistory   TaskStatusHistory[]
+  progressUpdates TaskProgressUpdate[]
+  comments        TaskComment[]
+  watchers        TaskWatcher[]
+  submissions     TaskSubmission[]
+  documents       Document[]
+  notifications   Notification[]
+  reminders       ScheduledReminder[]
+
+  @@index([status, dueAt])
+  @@index([currentApproverId])
+  @@index([departmentId])
+  @@index([assignerId])
+  @@map("tasks")
+}
+
+model TaskAssignmentTarget {
+  id         String     @id @default(uuid()) @db.Uuid
+  taskId     String     @map("task_id") @db.Uuid
+  task       Task       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  targetType TargetType @map("target_type")
+  targetId   String     @map("target_id") @db.Uuid
+
+  @@map("task_assignment_targets")
+}
+
+model TaskParticipant {
+  taskId          String          @map("task_id") @db.Uuid
+  userId          String          @map("user_id") @db.Uuid
+  task            Task            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user            User            @relation(fields: [userId], references: [id])
+  role            ParticipantRole @map("participant_role")
+  sourceTargetId  String?         @map("source_target_id") @db.Uuid
+  acceptedAt      DateTime?       @map("accepted_at") @db.Timestamptz
+  createdAt       DateTime        @default(now()) @map("created_at") @db.Timestamptz
+
+  @@id([taskId, userId, role])
+  @@index([userId, role])
+  @@map("task_participants")
+}
+
+model TaskTransfer {
+  id            String   @id @default(uuid()) @db.Uuid
+  taskId        String   @map("task_id") @db.Uuid
+  task          Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  fromUserId    String   @map("from_user_id") @db.Uuid
+  toUserId      String   @map("to_user_id") @db.Uuid
+  reason        String?
+  transferredBy String   @map("transferred_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@map("task_transfers")
+}
+
+model TaskStatusHistory {
+  id         String      @id @default(uuid()) @db.Uuid
+  taskId     String      @map("task_id") @db.Uuid
+  task       Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  fromStatus TaskStatus? @map("from_status")
+  toStatus   TaskStatus  @map("to_status")
+  reason     String?
+  changedBy  String      @map("changed_by") @db.Uuid
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([taskId, createdAt])
+  @@map("task_status_history")
+}
+
+model TaskProgressUpdate {
+  id             String   @id @default(uuid()) @db.Uuid
+  taskId         String   @map("task_id") @db.Uuid
+  task           Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId         String   @map("user_id") @db.Uuid
+  percent        Int
+  content        String
+  difficulties   String?
+  supportRequest String?  @map("support_request")
+  result         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  attachments    DocumentVersion[]
+
+  @@index([taskId, createdAt])
+  @@map("task_progress_updates")
+}
+
+model TaskComment {
+  id        String        @id @default(uuid()) @db.Uuid
+  taskId    String        @map("task_id") @db.Uuid
+  task      Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String        @map("user_id") @db.Uuid
+  parentId  String?       @map("parent_id") @db.Uuid
+  parent    TaskComment?  @relation("Replies", fields: [parentId], references: [id])
+  replies   TaskComment[] @relation("Replies")
+  content   String
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  editedAt  DateTime?     @map("edited_at") @db.Timestamptz
+  deletedAt DateTime?     @map("deleted_at") @db.Timestamptz
+
+  @@index([taskId, createdAt])
+  @@map("task_comments")
+}
+
+model TaskWatcher {
+  taskId String @map("task_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, userId])
+  @@map("task_watchers")
+}
+
+// ============ 5. NỘP KẾT QUẢ & PHÊ DUYỆT ============
+model TaskSubmission {
+  id           String             @id @default(uuid()) @db.Uuid
+  taskId       String             @map("task_id") @db.Uuid
+  task         Task               @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  submissionNo Int                @map("submission_no")
+  submittedBy  String             @map("submitted_by") @db.Uuid
+  summary      String
+  status       SubmissionStatus   @default(PENDING)
+  submittedAt  DateTime           @default(now()) @map("submitted_at") @db.Timestamptz
+  closedAt     DateTime?          @map("closed_at") @db.Timestamptz
+  decisions    ApprovalDecision[]
+  attachments  DocumentVersion[]
+
+  @@unique([taskId, submissionNo])
+  @@map("task_submissions")
+}
+
+model ApprovalDecision {
+  id           String         @id @default(uuid()) @db.Uuid
+  submissionId String         @map("submission_id") @db.Uuid
+  submission   TaskSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  stepOrder    Int            @map("step_order")
+  approverId   String         @map("approver_id") @db.Uuid
+  decision     Decision
+  reason       String?
+  onBehalf     Boolean        @default(false) @map("on_behalf")
+  decidedAt    DateTime       @default(now()) @map("decided_at") @db.Timestamptz
+
+  @@map("approval_decisions")
+}
+
+// ============ 6. TÀI LIỆU ============
+model Document {
+  id               String            @id @default(uuid()) @db.Uuid
+  taskId           String            @map("task_id") @db.Uuid
+  task             Task              @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  category         DocumentCategory
+  title            String
+  requirementId    String?           @map("requirement_id") @db.Uuid
+  currentVersionId String?           @unique @map("current_version_id") @db.Uuid
+  currentVersion   DocumentVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id])
+  createdBy        String            @map("created_by") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  deletedAt        DateTime?         @map("deleted_at") @db.Timestamptz
+  versions         DocumentVersion[] @relation("Versions")
+
+  @@index([taskId])
+  @@map("documents")
+}
+
+model DocumentVersion {
+  id               String              @id @default(uuid()) @db.Uuid
+  documentId       String              @map("document_id") @db.Uuid
+  document         Document            @relation("Versions", fields: [documentId], references: [id], onDelete: Cascade)
+  versionNo        Int                 @map("version_no")
+  originalName     String              @map("original_name")
+  storageKey       String              @map("storage_key")
+  mimeType         String              @map("mime_type")
+  sizeBytes        Int                 @map("size_bytes")
+  sha256           String
+  note             String?
+  uploadedBy       String              @map("uploaded_by") @db.Uuid
+  uploadedAt       DateTime            @default(now()) @map("uploaded_at") @db.Timestamptz
+  progressUpdateId String?             @map("progress_update_id") @db.Uuid
+  progressUpdate   TaskProgressUpdate? @relation(fields: [progressUpdateId], references: [id])
+  submissionId     String?             @map("submission_id") @db.Uuid
+  submission       TaskSubmission?     @relation(fields: [submissionId], references: [id])
+  currentOf        Document?           @relation("CurrentVersion")
+
+  @@unique([documentId, versionNo])
+  @@map("document_versions")
+}
+
+// ============ 7. THÔNG BÁO & NHẮC VIỆC ============
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  recipientId String    @map("recipient_id") @db.Uuid
+  recipient   User      @relation("NotifRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  type        String
+  title       String
+  body        String?
+  taskId      String?   @map("task_id") @db.Uuid
+  task        Task?     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actorId     String?   @map("actor_id") @db.Uuid
+  data        Json?
+  readAt      DateTime? @map("read_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([recipientId, readAt])
+  @@index([recipientId, createdAt])
+  @@map("notifications")
+}
+
+model NotificationPreference {
+  userId String  @map("user_id") @db.Uuid
+  type   String
+  inApp  Boolean @default(true) @map("in_app")
+  email  Boolean @default(false)
+
+  @@id([userId, type])
+  @@map("notification_preferences")
+}
+
+model ReminderSetting {
+  id             String        @id @default(uuid()) @db.Uuid
+  scope          ReminderScope
+  scopeId        String?       @map("scope_id") @db.Uuid
+  offsetsMinutes Int[]         @map("offsets_minutes")
+
+  @@unique([scope, scopeId])
+  @@map("reminder_settings")
+}
+
+model ScheduledReminder {
+  id       String       @id @default(uuid()) @db.Uuid
+  taskId   String       @map("task_id") @db.Uuid
+  task     Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId   String       @map("user_id") @db.Uuid
+  remindAt DateTime     @map("remind_at") @db.Timestamptz
+  kind     ReminderKind
+  sentAt   DateTime?    @map("sent_at") @db.Timestamptz
+
+  @@index([sentAt, remindAt])
+  @@map("scheduled_reminders")
+}
+
+// ============ 8. KIỂM TOÁN & HỆ THỐNG ============
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  actorId    String?  @map("actor_id") @db.Uuid
+  action     String
+  entityType String   @map("entity_type")
+  entityId   String?  @map("entity_id")
+  taskId     String?  @map("task_id") @db.Uuid
+  beforeData Json?    @map("before_data")
+  afterData  Json?    @map("after_data")
+  ip         String?
+  userAgent  String?  @map("user_agent")
+  requestId  String?  @map("request_id")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([entityType, entityId, createdAt])
+  @@index([taskId, createdAt])
+  @@index([actorId, createdAt])
+  @@map("audit_logs")
+}
+
+model SystemSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?  @map("updated_by") @db.Uuid
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("system_settings")
+}
+
+model BackupJob {
+  id         String    @id @default(uuid()) @db.Uuid
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+  filePath   String?   @map("file_path")
+  sizeBytes  BigInt?   @map("size_bytes")
+  status     String
+  error      String?
+  createdBy  String?   @map("created_by") @db.Uuid
+
+  @@map("backup_jobs")
+}
