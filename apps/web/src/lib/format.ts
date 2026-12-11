@@ -1,0 +1,51 @@
+import { format, formatDistanceToNowStrict, isToday, isTomorrow } from 'date-fns';
+import { vi } from 'date-fns/locale';
+import type { TaskStatus } from './types';
+
+export const STATUS: Record<TaskStatus, { label: string; tone: string; dot: string }> = {
+  TODO: { label: 'Việc cần làm', tone: 'bg-ink-50 text-muted', dot: 'bg-muted' },
+  IN_PROGRESS: { label: 'Đang thực hiện', tone: 'bg-sky-50 text-sky', dot: 'bg-sky' },
+  PENDING_APPROVAL: { label: 'Chờ phê duyệt', tone: 'bg-amber-50 text-amber', dot: 'bg-amber' },
+  COMPLETED: { label: 'Hoàn thành', tone: 'bg-jade-50 text-jade', dot: 'bg-jade' },
+  REJECTED: { label: 'Từ chối nghiệm thu', tone: 'bg-seal-50 text-seal', dot: 'bg-seal' },
+  ON_HOLD: { label: 'Tạm dừng', tone: 'bg-plum-50 text-plum', dot: 'bg-plum' },
+  CANCELLED: { label: 'Đã hủy', tone: 'bg-ink-50 text-muted line-through', dot: 'bg-muted/60' },
+};
+export const OPEN: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'PENDING_APPROVAL', 'ON_HOLD'];
+
+export const fDate = (d?: string | Date | null) => (d ? format(new Date(d), 'dd/MM/yyyy', { locale: vi }) : '—');
+export const fDateTime = (d?: string | Date | null) => (d ? format(new Date(d), 'HH:mm dd/MM/yyyy', { locale: vi }) : '—');
+export const fRelative = (d: string | Date) => formatDistanceToNowStrict(new Date(d), { addSuffix: true, locale: vi });
+export function fDue(d: string | Date) {
+  const x = new Date(d);
+  if (isToday(x)) return `Hôm nay ${format(x, 'HH:mm')}`;
+  if (isTomorrow(x)) return `Ngày mai ${format(x, 'HH:mm')}`;
+  return fDate(x);
+}
+export const fSize = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(0)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+export const toLocalInput = (d?: string | Date | null) => {
+  if (!d) return '';
+  const x = new Date(d);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}T${pad(x.getHours())}:${pad(x.getMinutes())}`;
+};
+export const ACTION_LABEL: Record<string, string> = {
+  'task.create': 'Tạo công việc',
+  'task.assign': 'Giao việc',
+  'task.update': 'Sửa nội dung',
+  'task.status': 'Đổi trạng thái',
+  'task.progress': 'Cập nhật tiến độ',
+  'task.submit': 'Gửi phê duyệt',
+  'task.approve': 'Phê duyệt',
+  'task.reject': 'Từ chối nghiệm thu',
+  'task.transfer': 'Chuyển giao',
+  'task.transfer_request': 'Đề xuất chuyển giao',
+  'task.comment': 'Bình luận',
+  'task.delete': 'Xóa công việc',
+  'comment.update': 'Sửa bình luận',
+  'comment.delete': 'Xóa bình luận',
+  'document.upload': 'Tải lên tài liệu',
+  'document.download': 'Tải xuống tài liệu',
+  'document.preview': 'Xem tài liệu',
+  'document.delete': 'Xóa tài liệu',
+};
