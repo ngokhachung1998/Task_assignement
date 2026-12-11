@@ -1,6 +1,7 @@
 // Hệ thống quản lý và giao việc nội bộ - Prisma schema
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x", "debian-openssl-3.0.x"]
 }
 
 datasource db {
