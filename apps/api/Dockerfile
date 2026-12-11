@@ -28,5 +28,5 @@ USER app
 EXPOSE 3000
 # Bỏ entrypoint khởi động PostgreSQL của ảnh gốc; ảnh này chỉ chạy API
 ENTRYPOINT []
-# Áp dụng migration, tạo dữ liệu nền (idempotent) rồi khởi động
-CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && node dist/prisma/seed.js && node dist/src/main.js"]
+# Chờ CSDL, áp dụng migration, tạo dữ liệu nền (idempotent) rồi khởi động
+CMD ["sh", "scripts/docker-start.sh"]

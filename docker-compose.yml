@@ -10,18 +10,20 @@ services:
       TZ: Asia/Ho_Chi_Minh
     volumes:
       - db_data:/var/lib/postgresql/data
+    # Biến $$POSTGRES_* được đọc bên trong container nên luôn khớp với cấu hình CSDL
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-tms} -d ${DB_NAME:-tms}"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
+      start_period: 120s
 
   api:
     build: ./apps/api
     restart: unless-stopped
+    # API tự chờ CSDL sẵn sàng (xem CMD trong apps/api/Dockerfile), không phụ thuộc kết quả healthcheck
     depends_on:
-      db:
-        condition: service_healthy
+      - db
     environment:
       DATABASE_URL: postgresql://${DB_USER:-tms}:${DB_PASSWORD}@db:5432/${DB_NAME:-tms}
       JWT_SECRET: ${JWT_SECRET:?Cần đặt JWT_SECRET trong .env}
