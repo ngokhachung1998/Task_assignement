@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Loader2, Search, X } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X, type LucideIcon } from 'lucide-react';
 import { cloneElement, createContext, isValidElement, ReactElement, ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { STATUS } from '../lib/format';
 import type { Priority, TaskStatus, UserLite } from '../lib/types';
@@ -39,8 +39,8 @@ export function PriorityTag({ p }: { p: Pick<Priority, 'name' | 'color' | 'code'
 export function Progress({ value, tone = 'ink' }: { value: number; tone?: 'ink' | 'jade' }) {
   return (
     <div className="flex items-center gap-2 min-w-24">
-      <div className="h-1.5 flex-1 rounded-full bg-ink-100 overflow-hidden" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
-        <div className={clsx('h-full rounded-full', tone === 'jade' ? 'bg-jade' : 'bg-ink')} style={{ width: `${value}%` }} />
+      <div className="h-2 flex-1 rounded-full bg-ink-100 overflow-hidden" role="progressbar" aria-valuenow={value} aria-valuemin={0} aria-valuemax={100}>
+        <div className={clsx('h-full rounded-full transition-[width] duration-300', tone === 'jade' ? 'bg-jade' : 'bg-sky')} style={{ width: `${value}%` }} />
       </div>
       <span className="text-xs tabular text-muted w-9 text-right">{value}%</span>
     </div>
@@ -69,7 +69,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-xl font-semibold text-ink">{title}</h1>
+        <h1 className="text-xl font-semibold tracking-tight text-ink sm:text-2xl">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
@@ -87,7 +87,10 @@ export function Spinner({ label = 'Đang tải' }: { label?: string }) {
 
 export function Empty({ title, hint, action }: { title: string; hint?: string; action?: ReactNode }) {
   return (
-    <div className="py-12 text-center">
+    <div className="flex flex-col items-center px-4 py-12 text-center">
+      <span className="mb-3 flex size-12 items-center justify-center rounded-full bg-ink-50 text-muted" aria-hidden>
+        <Inbox className="size-6" />
+      </span>
       <p className="font-medium text-lead">{title}</p>
       {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
       {action && <div className="mt-4">{action}</div>}
@@ -132,12 +135,12 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: { key:
           aria-selected={value === t.key}
           onClick={() => onChange(t.key)}
           className={clsx(
-            '-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium cursor-pointer',
+            '-mb-px min-h-11 whitespace-nowrap border-b-2 px-3 py-2.5 text-sm font-medium cursor-pointer transition-colors duration-150',
             value === t.key ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-lead',
           )}
         >
           {t.label}
-          {t.count !== undefined && <span className="ml-1.5 rounded-full bg-ink-50 px-1.5 text-xs tabular">{t.count}</span>}
+          {t.count !== undefined && <span className={clsx('ml-1.5 rounded-full px-1.5 text-xs tabular', value === t.key ? 'bg-ink text-white' : 'bg-ink-50 text-muted')}>{t.count}</span>}
         </button>
       ))}
     </div>
@@ -167,6 +170,7 @@ export function Pagination({ page, totalPages, total, onChange }: { page: number
 // ---------------- Hộp thoại ----------------
 export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
@@ -180,10 +184,10 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-lead/40 p-0 sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={clsx('card w-full max-h-[92vh] flex flex-col rounded-b-none sm:rounded-lg shadow-xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-lead/40 p-0 backdrop-blur-[2px] sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={clsx('card modal-in w-full max-h-[92vh] flex flex-col rounded-b-none pb-[env(safe-area-inset-bottom)] sm:rounded-xl sm:pb-0 shadow-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
-          <h2 className="font-semibold text-ink">{title}</h2>
+          <h2 id={titleId} className="font-semibold text-ink">{title}</h2>
           <button className="btn-ghost px-2 min-h-9" onClick={onClose} aria-label="Đóng">
             <X className="size-4" />
           </button>
@@ -262,8 +266,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div className="fixed bottom-20 sm:bottom-5 right-4 z-[60] flex flex-col gap-2" aria-live="polite">
         {items.map((t) => (
-          <div key={t.id} className={clsx('flex items-center gap-2 rounded-md px-4 py-2.5 text-sm text-white shadow-lg', t.tone === 'ok' ? 'bg-ink' : 'bg-seal')}>
-            {t.tone === 'ok' ? <Check className="size-4" /> : <AlertTriangle className="size-4" />} {t.text}
+          <div key={t.id} className={clsx('toast-in flex max-w-[calc(100vw-2rem)] items-center gap-2 rounded-lg px-4 py-2.5 text-sm text-white shadow-lg', t.tone === 'ok' ? 'bg-ink' : 'bg-seal')}>
+            {t.tone === 'ok' ? <Check className="size-4 shrink-0" aria-hidden /> : <AlertTriangle className="size-4 shrink-0" aria-hidden />} {t.text}
           </div>
         ))}
       </div>
@@ -332,14 +336,31 @@ export function UserPicker({
   );
 }
 
-export function StatCard({ label, value, tone = 'ink', hint, onClick }: { label: string; value: ReactNode; tone?: 'ink' | 'seal' | 'amber' | 'jade' | 'sky' | 'plum' | 'muted'; hint?: string; onClick?: () => void }) {
+export function StatCard({ label, value, tone = 'ink', hint, onClick, icon: Icon }: { label: string; value: ReactNode; tone?: 'ink' | 'seal' | 'amber' | 'jade' | 'sky' | 'plum' | 'muted'; hint?: string; onClick?: () => void; icon?: LucideIcon }) {
   const color = { ink: 'text-ink', seal: 'text-seal', amber: 'text-amber', jade: 'text-jade', sky: 'text-sky', plum: 'text-plum', muted: 'text-muted' }[tone];
+  const chip = { ink: 'bg-ink-50 text-ink', seal: 'bg-seal-50 text-seal', amber: 'bg-amber-50 text-amber', jade: 'bg-jade-50 text-jade', sky: 'bg-sky-50 text-sky', plum: 'bg-plum-50 text-plum', muted: 'bg-ink-50 text-muted' }[tone];
   const C = onClick ? 'button' : 'div';
   return (
-    <C onClick={onClick} className={clsx('card p-4 text-left', onClick && 'hover:border-ink/40 cursor-pointer')}>
-      <div className="text-sm text-muted">{label}</div>
-      <div className={clsx('mt-1 text-2xl font-semibold tabular', color)}>{value}</div>
-      {hint && <div className="mt-0.5 text-xs text-muted">{hint}</div>}
+    <C
+      onClick={onClick}
+      className={clsx(
+        'card group flex min-h-[104px] flex-col p-4 text-left',
+        onClick && 'cursor-pointer transition-[border-color,box-shadow] duration-150 hover:border-ink/30 hover:shadow-md',
+      )}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="text-sm text-muted">{label}</span>
+        {Icon && (
+          <span className={clsx('hidden size-8 shrink-0 items-center justify-center rounded-md sm:flex', chip)} aria-hidden>
+            <Icon className="size-4" />
+          </span>
+        )}
+      </div>
+      <div className={clsx('mt-auto text-[28px] font-semibold leading-tight tabular', color)}>{value}</div>
+      <div className="flex min-h-4 items-center justify-between text-xs text-muted">
+        <span>{hint}</span>
+        {onClick && <ChevronRight className="size-4 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden />}
+      </div>
     </C>
   );
 }

@@ -26,8 +26,15 @@ function AuthShell({ title, subtitle, children }: { title: string; subtitle?: st
         <div aria-hidden className="absolute -right-10 bottom-16 rotate-[-8deg] rounded-md border-[3px] border-white/15 px-6 py-3 text-4xl font-bold tracking-wide text-white/15">ĐÃ DUYỆT</div>
         <p className="text-xs text-white/50">Phiếu giao việc điện tử · Nội bộ</p>
       </section>
-      <section className="flex items-center justify-center px-5 py-10">
+      <section className="flex items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-ink-50),transparent_60%)] px-5 py-10 lg:bg-none">
         <div className="w-full max-w-sm">
+          <div className="mb-8 flex items-center gap-2.5 lg:hidden">
+            <span className="flex size-10 items-center justify-center rounded-lg bg-ink text-white shadow-sm"><ListChecks className="size-5" aria-hidden /></span>
+            <span className="leading-tight">
+              <span className="block font-semibold text-ink">{pub.data?.org?.name ?? 'Hệ thống giao việc'}</span>
+              <span className="block text-xs text-muted">Quản lý công việc nội bộ</span>
+            </span>
+          </div>
           <h1 className="text-2xl font-semibold text-ink">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
           <div className="mt-6">{children}</div>

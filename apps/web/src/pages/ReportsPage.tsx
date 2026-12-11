@@ -2,7 +2,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { axisProps, CHART, ChartLegend, gridProps, segGap, tooltipProps } from '../components/charts';
 import { ErrorBox, Field, PageHeader, Spinner, StatCard, StatusBadge, Tabs, useToast } from '../components/ui';
 import { api, downloadFile, qs } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -160,23 +161,23 @@ function TaskReport() {
             <StatCard label="Đang quá hạn" value={s.overdue} tone="seal" />
           </div>
           {groups.length > 0 && (
-            <div className="card p-4">
-              <h2 className="mb-2 font-semibold text-ink">Theo {GROUPS[f.groupBy].toLowerCase()}</h2>
+            <div className="card p-4 sm:p-5">
+              <h2 className="mb-3 font-semibold text-ink">Theo {GROUPS[f.groupBy].toLowerCase()}</h2>
               <div className="h-72">
                 <ResponsiveContainer>
-                  <BarChart data={groups.slice(0, 15)} margin={{ left: -10, right: 8 }} maxBarSize={56}>
-                    <CartesianGrid vertical={false} stroke="#dfe4ea" />
-                    <XAxis dataKey="name" tick={{ fontSize: 12 }} interval={0} angle={groups.length > 6 ? -25 : 0} textAnchor={groups.length > 6 ? 'end' : 'middle'} height={groups.length > 6 ? 60 : 30} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
-                    <Tooltip />
-                    <Legend />
-                    <Bar dataKey="onTime" name="Đúng hạn" stackId="a" fill="#2e7d5b" />
-                    <Bar dataKey="late" name="Trễ hạn" stackId="a" fill="#a86a12" />
-                    <Bar dataKey="open" name="Đang mở" stackId="a" fill="#2563a8" radius={[3, 3, 0, 0]} />
+                  <BarChart data={groups.slice(0, 15)} margin={{ left: -8, right: 8, top: 8 }} barCategoryGap="30%">
+                    <CartesianGrid vertical={false} {...gridProps} />
+                    <XAxis dataKey="name" {...axisProps} interval={0} angle={groups.length > 6 ? -25 : 0} textAnchor={groups.length > 6 ? 'end' : 'middle'} height={groups.length > 6 ? 60 : 30} />
+                    <YAxis allowDecimals={false} {...axisProps} width={36} />
+                    <Tooltip {...tooltipProps} />
+                    <Bar dataKey="onTime" name="Đúng hạn" stackId="a" fill={CHART.done} maxBarSize={40} {...segGap} />
+                    <Bar dataKey="late" name="Trễ hạn" stackId="a" fill={CHART.late} maxBarSize={40} {...segGap} />
+                    <Bar dataKey="open" name="Đang mở" stackId="a" fill={CHART.open} maxBarSize={40} radius={[4, 4, 0, 0]} {...segGap} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="mt-3 overflow-x-auto">
+              <ChartLegend items={[{ label: 'Đúng hạn', color: CHART.done }, { label: 'Trễ hạn', color: CHART.late }, { label: 'Đang mở', color: CHART.open }]} />
+              <div className="mt-4 overflow-x-auto">
                 <table className="w-full">
                   <thead>
                     <tr>

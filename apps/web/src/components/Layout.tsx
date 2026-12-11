@@ -12,7 +12,7 @@ import { connectSocket } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
 
-interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number }
+interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string }
 
 export function Layout() {
   const { me, can, logout } = useAuth();
@@ -26,6 +26,12 @@ export function Layout() {
   const approvals = useQuery({ queryKey: ['approval-count'], queryFn: () => api.get('/tasks', { view: 'approval', pageSize: 1 }), refetchInterval: 60000 });
 
   useEffect(() => setDrawer(false), [loc.pathname]);
+  useEffect(() => {
+    if (!drawer) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setDrawer(false);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [drawer]);
   useEffect(
     () =>
       connectSocket((n) => {
@@ -42,44 +48,70 @@ export function Layout() {
   const isMgr = me.isManager || can(PERM.TASK_VIEW_ALL);
   const showSettings = can(PERM.SETTINGS_MANAGE, PERM.TASKTYPE_MANAGE, PERM.ROLE_MANAGE, PERM.AUDIT_VIEW_ALL, PERM.BACKUP_MANAGE, PERM.USER_MANAGE);
   const items: NavItem[] = [
-    { to: '/', label: 'Dashboard', icon: LayoutDashboard, show: true },
-    { to: '/tasks/my', label: 'Công việc của tôi', icon: CheckSquare, show: true },
-    { to: '/tasks/assigned', label: 'Công việc được giao', icon: Inbox, show: true },
-    { to: '/tasks/created', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
-    { to: '/tasks/approval', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
-    { to: '/tasks/all', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
-    { to: '/calendar', label: 'Lịch công việc', icon: CalendarDays, show: true },
-    { to: '/org', label: 'Phòng ban và nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
-    { to: '/reports', label: 'Báo cáo thống kê', icon: BarChart3, show: true },
-    { to: '/notifications', label: 'Thông báo', icon: Bell, show: true, badge: unread.data?.unread },
-    { to: '/settings', label: 'Cấu hình hệ thống', icon: Settings, show: showSettings },
+    { to: '/', group: 'Tổng quan', label: 'Dashboard', icon: LayoutDashboard, show: true },
+    { to: '/notifications', group: 'Tổng quan', label: 'Thông báo', icon: Bell, show: true, badge: unread.data?.unread },
+    { to: '/tasks/my', group: 'Công việc', label: 'Công việc của tôi', icon: CheckSquare, show: true },
+    { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
+    { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
+    { to: '/tasks/approval', group: 'Công việc', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
+    { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
+    { to: '/calendar', group: 'Công việc', label: 'Lịch công việc', icon: CalendarDays, show: true },
+    { to: '/org', group: 'Hệ thống', label: 'Phòng ban và nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
+    { to: '/reports', group: 'Hệ thống', label: 'Báo cáo thống kê', icon: BarChart3, show: true },
+    { to: '/settings', group: 'Hệ thống', label: 'Cấu hình hệ thống', icon: Settings, show: showSettings },
   ].filter((i) => i.show);
+
+  const grouped = items.reduce<Record<string, NavItem[]>>((acc, i) => ((acc[i.group] ??= []).push(i), acc), {});
 
   const sidebar = (
     <nav className="flex h-full flex-col bg-ink text-white" aria-label="Menu chính">
       <Link to="/" className="flex items-center gap-2.5 px-5 py-5">
-        <span className="flex size-8 items-center justify-center rounded-md bg-white/10"><ListChecks className="size-5" /></span>
+        <span className="flex size-9 items-center justify-center rounded-lg bg-white/12 ring-1 ring-white/15"><ListChecks className="size-5" aria-hidden /></span>
         <span className="leading-tight">
-          <span className="block font-semibold">Giao việc</span>
-          <span className="block text-xs text-white/60">Quản lý công việc nội bộ</span>
+          <span className="block font-semibold tracking-tight">Giao việc</span>
+          <span className="block text-xs text-white/65">Quản lý công việc nội bộ</span>
         </span>
       </Link>
-      <ul className="flex-1 space-y-0.5 overflow-y-auto px-3 pb-4">
-        {items.map((i) => (
-          <li key={i.to}>
-            <NavLink
-              to={i.to}
-              end={i.to === '/'}
-              className={({ isActive }) => clsx('flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors', isActive ? 'bg-white/14 text-white font-medium bg-white/15' : 'text-white/75 hover:bg-white/8 hover:text-white')}
-            >
-              <i.icon className="size-[18px] shrink-0" aria-hidden />
-              <span className="flex-1">{i.label}</span>
-              {!!i.badge && <span className="rounded-full bg-seal px-1.5 text-xs font-semibold tabular">{i.badge > 99 ? '99+' : i.badge}</span>}
-            </NavLink>
-          </li>
+      <div className="flex-1 overflow-y-auto px-3 pb-4">
+        {Object.entries(grouped).map(([g, list]) => (
+          <div key={g} className="mb-3">
+            <div className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">{g}</div>
+            <ul className="space-y-0.5">
+              {list.map((i) => (
+                <li key={i.to}>
+                  <NavLink
+                    to={i.to}
+                    end={i.to === '/'}
+                    className={({ isActive }) =>
+                      clsx(
+                        'relative flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150',
+                        isActive
+                          ? 'bg-white/15 font-medium text-white before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:bg-white'
+                          : 'text-white/75 hover:bg-white/8 hover:text-white',
+                      )
+                    }
+                  >
+                    <i.icon className="size-[18px] shrink-0" aria-hidden />
+                    <span className="flex-1">{i.label}</span>
+                    {!!i.badge && (
+                      <span className="min-w-5 rounded-full bg-seal px-1.5 text-center text-xs font-semibold leading-5 tabular" aria-label={`${i.badge} mục`}>
+                        {i.badge > 99 ? '99+' : i.badge}
+                      </span>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
         ))}
-      </ul>
-      <div className="border-t border-white/10 px-5 py-3 text-xs text-white/50">{me.department?.name ?? me.roles.map((r) => r.name).join(', ')}</div>
+      </div>
+      <div className="flex items-center gap-2.5 border-t border-white/10 px-5 py-3.5">
+        <Avatar name={me.fullName} />
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-sm font-medium">{me.fullName}</span>
+          <span className="block truncate text-xs text-white/60">{me.department?.name ?? me.roles.map((r) => r.name).join(', ')}</span>
+        </span>
+      </div>
     </nav>
   );
 
@@ -94,14 +126,16 @@ export function Layout() {
     <div className="min-h-dvh lg:pl-64">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">{sidebar}</aside>
       {drawer && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-lead/50" onClick={() => setDrawer(false)} />
-          <div className="absolute inset-y-0 left-0 w-72">{sidebar}</div>
-          <button className="absolute right-4 top-4 rounded-md bg-white p-2" onClick={() => setDrawer(false)} aria-label="Đóng menu"><X className="size-5" /></button>
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="fade-in absolute inset-0 bg-lead/50 backdrop-blur-[2px]" onClick={() => setDrawer(false)} />
+          <div className="drawer-in absolute inset-y-0 left-0 w-[min(18rem,85vw)] shadow-2xl">{sidebar}</div>
+          <button className="fade-in absolute right-4 top-4 flex size-11 items-center justify-center rounded-full bg-white text-lead shadow-lg cursor-pointer" onClick={() => setDrawer(false)} aria-label="Đóng menu" autoFocus>
+            <X className="size-5" />
+          </button>
         </div>
       )}
-      <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-line bg-white/95 px-4 backdrop-blur sm:px-6">
-        <button className="btn-ghost px-2 lg:hidden" onClick={() => setDrawer(true)} aria-label="Mở menu"><Menu className="size-5" /></button>
+      <header className="sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-line bg-white/90 px-3 backdrop-blur-md sm:gap-3 sm:px-6">
+        <button className="btn-ghost min-h-11 min-w-11 px-2 lg:hidden" onClick={() => setDrawer(true)} aria-label="Mở menu" aria-expanded={drawer}><Menu className="size-5" /></button>
         <form
           className="relative hidden flex-1 max-w-md sm:block"
           onSubmit={(e) => {
@@ -111,25 +145,40 @@ export function Layout() {
           }}
         >
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <input name="q" className="input pl-9" placeholder="Tìm công việc theo tên hoặc mã…" aria-label="Tìm công việc" />
+          <input name="q" type="search" className="input bg-paper pl-9 focus:bg-white" placeholder="Tìm công việc theo tên hoặc mã…" aria-label="Tìm công việc" />
         </form>
-        <div className="flex-1 sm:hidden" />
+        <Link to="/" className="flex flex-1 items-center gap-2 font-semibold text-ink sm:hidden">
+          <span className="flex size-7 items-center justify-center rounded-md bg-ink text-white"><ListChecks className="size-4" aria-hidden /></span>
+          Giao việc
+        </Link>
         <NotificationBell unread={unread.data?.unread ?? 0} />
         <UserMenu name={me.fullName} sub={me.position?.name ?? me.roles[0]?.name} onLogout={logout} />
       </header>
-      <main className="mx-auto max-w-[1400px] px-4 py-5 pb-24 sm:px-6 lg:pb-8">
+      <main className="mx-auto max-w-[1400px] px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:pb-10">
         <Outlet />
       </main>
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white pb-[env(safe-area-inset-bottom)] lg:hidden" aria-label="Điều hướng nhanh">
+      <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden" aria-label="Điều hướng nhanh">
         {bottom.map((b) => (
-          <NavLink key={b.to} to={b.to} end={b.to === '/'} className={({ isActive }) => clsx('relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px]', isActive ? 'text-ink font-medium' : 'text-muted')}>
-            <b.icon className="size-5" aria-hidden />
+          <NavLink
+            key={b.to}
+            to={b.to}
+            end={b.to === '/'}
+            className={({ isActive }) =>
+              clsx(
+                'relative flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs transition-colors duration-150',
+                isActive ? 'font-semibold text-ink before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-b-full before:bg-ink' : 'text-muted',
+              )
+            }
+          >
+            <span className="relative">
+              <b.icon className="size-[22px]" aria-hidden />
+              {!!b.badge && <span className="absolute -right-2.5 -top-1.5 min-w-4 rounded-full bg-seal px-1 text-center text-[10px] font-semibold leading-4 text-white ring-2 ring-white tabular">{b.badge > 99 ? '99+' : b.badge}</span>}
+            </span>
             {b.label}
-            {!!b.badge && <span className="absolute right-[22%] top-1.5 rounded-full bg-seal px-1 text-[10px] text-white tabular">{b.badge}</span>}
           </NavLink>
         ))}
-        <button onClick={() => setDrawer(true)} className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-[11px] text-muted">
-          <MoreHorizontal className="size-5" aria-hidden /> Thêm
+        <button onClick={() => setDrawer(true)} className="flex min-h-14 flex-col items-center justify-center gap-0.5 text-xs text-muted cursor-pointer" aria-label="Thêm mục menu">
+          <MoreHorizontal className="size-[22px]" aria-hidden /> Thêm
         </button>
       </nav>
     </div>
@@ -164,12 +213,12 @@ function NotificationBell({ unread }: { unread: number }) {
   };
   return (
     <div ref={ref} className="relative">
-      <button className="btn-ghost relative px-2.5" onClick={() => setOpen((x) => !x)} aria-label={`Thông báo, ${unread} chưa đọc`} aria-expanded={open}>
+      <button className="btn-ghost relative min-h-11 min-w-11 px-2.5" onClick={() => setOpen((x) => !x)} aria-label={`Thông báo, ${unread} chưa đọc`} aria-expanded={open}>
         <Bell className="size-5" />
-        {unread > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-seal px-1 text-[10px] font-semibold leading-4 text-white tabular">{unread > 99 ? '99+' : unread}</span>}
+        {unread > 0 && <span className="absolute right-1 top-1 min-w-4 rounded-full bg-seal px-1 text-[10px] font-semibold leading-4 text-white ring-2 ring-white tabular">{unread > 99 ? '99+' : unread}</span>}
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-[min(92vw,380px)] card shadow-xl">
+        <div className="pop-in fixed inset-x-3 top-[60px] card shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-[380px]">
           <div className="flex items-center justify-between border-b border-line px-4 py-2.5">
             <span className="font-medium">Thông báo</span>
             <button
@@ -209,7 +258,7 @@ function UserMenu({ name, sub, onLogout }: { name: string; sub?: string; onLogou
   const ref = useOutside(open, () => setOpen(false));
   return (
     <div ref={ref} className="relative">
-      <button className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-ink-50 cursor-pointer" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-label="Tài khoản">
+      <button className="flex min-h-11 items-center gap-2 rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-ink-50 cursor-pointer" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-label="Tài khoản">
         <Avatar name={name} />
         <span className="hidden text-left md:block">
           <span className="block text-sm font-medium leading-tight">{name}</span>
@@ -217,7 +266,7 @@ function UserMenu({ name, sub, onLogout }: { name: string; sub?: string; onLogou
         </span>
       </button>
       {open && (
-        <div className="absolute right-0 mt-2 w-56 card py-1 shadow-xl">
+        <div className="pop-in absolute right-0 mt-2 w-56 card py-1 shadow-xl">
           <MenuLink to="/profile" icon={<User className="size-4" />} onClick={() => setOpen(false)}>Tài khoản của tôi</MenuLink>
           <button className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-seal hover:bg-seal-50 cursor-pointer" onClick={onLogout}>
             <LogOut className="size-4" /> Đăng xuất
