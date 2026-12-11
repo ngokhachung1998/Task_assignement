@@ -10,7 +10,8 @@
     "migrate:dev": "prisma migrate dev",
     "migrate:deploy": "prisma migrate deploy",
     "seed": "node --env-file-if-exists=.env dist/prisma/seed.js",
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "test:e2e": "bash scripts/test-e2e.sh"
   },
   "prisma": {
     "seed": "node --env-file-if-exists=.env dist/prisma/seed.js"
