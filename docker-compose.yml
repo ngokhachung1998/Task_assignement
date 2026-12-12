@@ -1,0 +1,75 @@
+# Triển khai: cp .env.example .env (sửa mật khẩu, JWT_SECRET) rồi `docker compose up -d --build`
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-tms}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Cần đặt DB_PASSWORD trong .env}
+      POSTGRES_DB: ${DB_NAME:-tms}
+      TZ: Asia/Ho_Chi_Minh
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    # Biến $$POSTGRES_* được đọc bên trong container nên luôn khớp với cấu hình CSDL
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 120s
+
+  api:
+    build: ./apps/api
+    restart: unless-stopped
+    # API tự chờ CSDL sẵn sàng (xem CMD trong apps/api/Dockerfile), không phụ thuộc kết quả healthcheck
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://${DB_USER:-tms}:${DB_PASSWORD}@db:5432/${DB_NAME:-tms}
+      JWT_SECRET: ${JWT_SECRET:?Cần đặt JWT_SECRET trong .env}
+      PORT: 3000
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      CORS_ORIGIN: ${APP_URL:-http://localhost:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      SEED_DEMO: ${SEED_DEMO:-false}
+      CHAT_MAX_FILE_MB: ${CHAT_MAX_FILE_MB:-25}
+      CHAT_ENCRYPTION_KEY: ${CHAT_ENCRYPTION_KEY:-}
+    volumes:
+      - storage:/data/storage
+      - backups:/data/backups
+
+  web:
+    build: ./apps/web
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+  # HTTPS (tùy chọn): docker compose --profile https up -d --build
+  # Cần tên miền trỏ về máy chủ (SITE_ADDRESS trong .env) và mở cổng 80, 443.
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  db_data:
+  storage:
+  backups:
+  caddy_data:
+  caddy_config:
