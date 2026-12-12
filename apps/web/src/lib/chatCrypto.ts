@@ -1,13 +1,20 @@
 /**
- * Mã hóa đầu-cuối cho tin nhắn, chạy hoàn toàn trên trình duyệt (Web Crypto API).
+ * Mã hóa đầu-cuối cho tin nhắn, chạy hoàn toàn trên trình duyệt.
+ *
+ * Dùng thư viện @noble (mã nguồn mở, đã được kiểm toán) thay cho Web Crypto API, vì trình duyệt tắt Web Crypto
+ * khi trang được mở qua http (không có HTTPS). Thuật toán tương thích hoàn toàn với Web Crypto.
  *
  * - Mỗi người có một cặp khóa ECDH P-256. Khóa bí mật được bọc (AES-GCM) bằng khóa dẫn xuất từ mật khẩu
  *   đăng nhập (PBKDF2-SHA256, 310.000 vòng) rồi mới gửi lên máy chủ; máy chủ không có mật khẩu nên không mở được.
  * - Mỗi phòng có khóa AES-256 riêng (có phiên bản). Khóa phòng được mã hóa cho từng thành viên bằng ECDH
  *   với khóa tạm thời (ephemeral) và khóa công khai của thành viên đó.
  * - Nội dung tin nhắn được mã hóa AES-GCM bằng khóa phòng trước khi gửi.
- * - Trên máy này, khóa bí mật được lưu trong IndexedDB ở dạng không xuất được, và bị xóa khi đăng xuất.
+ * - Trên máy này, khóa bí mật được lưu trong IndexedDB và bị xóa khi đăng xuất.
  */
+import { gcm } from '@noble/ciphers/aes.js';
+import { p256 } from '@noble/curves/nist.js';
+import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
+import { sha256 } from '@noble/hashes/sha2.js';
 import { api } from './api';
 
 const enc = new TextEncoder();
@@ -21,10 +28,47 @@ export const b64 = (buf: ArrayBuffer | Uint8Array) => {
   return btoa(s);
 };
 export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const b64url = (u: Uint8Array) => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64url = (s: string) => unb64(s.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (s.length % 4)) % 4));
 const rand = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+const uuid = () => {
+  const b = rand(16);
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+};
+
+/** Lỗi riêng khi mật khẩu không mở được khóa bí mật đã lưu trên máy chủ */
+export class WrongKeyPasswordError extends Error {}
+
+// ---------- Khóa P-256 dạng JWK (giữ định dạng cũ trên máy chủ) ----------
+const pubToJwk = (pub: Uint8Array): JsonWebKey => ({ kty: 'EC', crv: 'P-256', x: b64url(pub.slice(1, 33)), y: b64url(pub.slice(33, 65)), ext: true });
+const jwkToPub = (j: JsonWebKey) => {
+  const out = new Uint8Array(65);
+  out[0] = 4;
+  out.set(unb64url(j.x!), 1);
+  out.set(unb64url(j.y!), 33);
+  return out;
+};
+/** Khóa cũ được bọc ở dạng PKCS#8 (Web Crypto); khóa mới ở dạng 32 byte. Trả về 32 byte khóa bí mật. */
+function secretFromWrapped(raw: Uint8Array) {
+  if (raw.length === 32) return raw;
+  for (let i = 0; i + 37 <= raw.length; i++) {
+    if (raw[i] === 2 && raw[i + 1] === 1 && raw[i + 2] === 1 && raw[i + 3] === 4 && raw[i + 4] === 32) return raw.slice(i + 5, i + 37);
+  }
+  throw new Error('Khóa không hợp lệ');
+}
+/** Khóa chung ECDH: 32 byte tọa độ x, giống Web Crypto deriveKey(ECDH → AES-256) */
+const sharedKey = (secret: Uint8Array, pubJwk: JsonWebKey) => p256.getSharedSecret(secret, jwkToPub(pubJwk)).slice(1, 33);
+const aesEncrypt = (key: Uint8Array, data: Uint8Array) => {
+  const iv = rand(12);
+  return { iv, data: gcm(key, iv).encrypt(data) };
+};
+const aesDecrypt = (key: Uint8Array, iv: Uint8Array, data: Uint8Array) => gcm(key, iv).decrypt(data);
 
 // ---------- IndexedDB ----------
-interface StoredKey { userId: string; keyId: string; privateKey: CryptoKey; publicKey: JsonWebKey }
+interface StoredKey { userId: string; keyId: string; privateKey: Uint8Array; publicKey: JsonWebKey }
 function db(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const r = indexedDB.open('tms-chat', 1);
@@ -49,28 +93,27 @@ export const clearLocalKeys = () => idb('readwrite', (s) => s.clear()).catch(() 
 // ---------- Khóa người dùng ----------
 interface ServerKey { keyId: string | null; publicKey?: JsonWebKey; wrappedPrivateKey?: string; salt?: string; iv?: string }
 
-async function kek(password: string, salt: Uint8Array) {
-  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations: PBKDF2_ROUNDS }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
-}
-async function wrapPrivate(pkcs8: ArrayBuffer, password: string) {
+const kek = (password: string, salt: Uint8Array) => pbkdf2Async(sha256, enc.encode(password), salt, { c: PBKDF2_ROUNDS, dkLen: 32 });
+async function wrapPrivate(secret: Uint8Array, password: string) {
   const salt = rand(16);
-  const iv = rand(12);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, await kek(password, salt), pkcs8);
+  const { iv, data } = aesEncrypt(await kek(password, salt), secret);
   return { wrappedPrivateKey: b64(data), salt: b64(salt), iv: b64(iv) };
 }
-async function unwrapPrivate(k: ServerKey, password: string): Promise<ArrayBuffer> {
-  return crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(k.iv!) as BufferSource }, await kek(password, unb64(k.salt!)), unb64(k.wrappedPrivateKey!) as BufferSource);
+async function unwrapPrivate(k: ServerKey, password: string): Promise<Uint8Array> {
+  const key = await kek(password, unb64(k.salt!));
+  try {
+    return secretFromWrapped(aesDecrypt(key, unb64(k.iv!), unb64(k.wrappedPrivateKey!)));
+  } catch {
+    throw new WrongKeyPasswordError('Mật khẩu không mở được khóa tin nhắn');
+  }
 }
-const importPrivate = (pkcs8: ArrayBuffer) => crypto.subtle.importKey('pkcs8', pkcs8, { name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveKey']);
 
 async function createAndUpload(userId: string, password: string) {
-  const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])) as CryptoKeyPair;
-  const pkcs8 = await crypto.subtle.exportKey('pkcs8', pair.privateKey);
-  const publicKey = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  const keyId = crypto.randomUUID();
-  await api.put('/chat/keys/me', { keyId, publicKey, ...(await wrapPrivate(pkcs8, password)) });
-  await saveLocal({ userId, keyId, privateKey: await importPrivate(pkcs8), publicKey });
+  const secret = p256.utils.randomSecretKey();
+  const publicKey = pubToJwk(p256.getPublicKey(secret, false));
+  const keyId = uuid();
+  await api.put('/chat/keys/me', { keyId, publicKey, ...(await wrapPrivate(secret, password)) });
+  await saveLocal({ userId, keyId, privateKey: secret, publicKey });
 }
 
 let current: StoredKey | null = null;
@@ -88,9 +131,10 @@ export async function unlockAfterLogin(userId: string, password: string) {
   if (!k.keyId) await createAndUpload(userId, password);
   else {
     try {
-      const pkcs8 = await unwrapPrivate(k, password);
-      await saveLocal({ userId, keyId: k.keyId, privateKey: await importPrivate(pkcs8), publicKey: k.publicKey! });
-    } catch {
+      const secret = await unwrapPrivate(k, password);
+      await saveLocal({ userId, keyId: k.keyId, privateKey: secret, publicKey: k.publicKey! });
+    } catch (e) {
+      if (!(e instanceof WrongKeyPasswordError)) throw e;
       await createAndUpload(userId, password);
     }
   }
@@ -102,13 +146,8 @@ export async function unlockAfterLogin(userId: string, password: string) {
 export async function unlockWithPassword(userId: string, password: string) {
   const k = await api.get<ServerKey>('/chat/keys/me');
   if (!k.keyId) return unlockAfterLogin(userId, password);
-  let pkcs8: ArrayBuffer;
-  try {
-    pkcs8 = await unwrapPrivate(k, password);
-  } catch {
-    throw new Error('Mật khẩu không đúng');
-  }
-  await saveLocal({ userId, keyId: k.keyId, privateKey: await importPrivate(pkcs8), publicKey: k.publicKey! });
+  const secret = await unwrapPrivate(k, password);
+  await saveLocal({ userId, keyId: k.keyId, privateKey: secret, publicKey: k.publicKey! });
   current = (await loadLocal(userId)) ?? null;
   changed();
 }
@@ -124,18 +163,24 @@ export async function resetKeys(userId: string, password: string) {
 export async function rewrapOnPasswordChange(oldPassword: string, newPassword: string) {
   const k = await api.get<ServerKey>('/chat/keys/me');
   if (!k.keyId) return;
+  let secret: Uint8Array;
   try {
-    const pkcs8 = await unwrapPrivate(k, oldPassword);
-    await api.put('/chat/keys/me', { keyId: k.keyId, publicKey: k.publicKey, ...(await wrapPrivate(pkcs8, newPassword)) });
+    secret = await unwrapPrivate(k, oldPassword);
   } catch {
-    /* khóa đã bọc bằng mật khẩu khác (đã bị cấp lại): lần đăng nhập sau sẽ tạo khóa mới */
+    return; /* khóa đã bọc bằng mật khẩu khác (đã bị cấp lại): lần đăng nhập sau sẽ tạo khóa mới */
   }
+  await api.put('/chat/keys/me', { keyId: k.keyId, publicKey: k.publicKey, ...(await wrapPrivate(secret, newPassword)) });
 }
 
 /** Nạp khóa đã lưu trên máy; trả null nếu chưa mở khóa hoặc khóa trên máy chủ đã đổi */
 export async function loadKey(userId: string) {
   const local = await loadLocal(userId).catch(() => undefined);
-  if (!local) return (current = null);
+  // Khóa lưu bởi bản cũ (Web Crypto) không dùng được nữa: yêu cầu mở khóa lại bằng mật khẩu
+  if (!local || !(local.privateKey instanceof Uint8Array)) {
+    current = null;
+    changed();
+    return null;
+  }
   const k = await api.get<ServerKey>('/chat/keys/me');
   current = k.keyId === local.keyId ? local : null;
   changed();
@@ -144,18 +189,15 @@ export async function loadKey(userId: string) {
 
 // ---------- Khóa phòng ----------
 export interface WrappedRoomKey { userId: string; keyId: string; wrappedKey: string; iv: string; ephemeralPublicKey: JsonWebKey }
-const roomKeys = new Map<string, CryptoKey>();
+export type RoomKey = Uint8Array;
+const roomKeys = new Map<string, RoomKey>();
 
-export const newRoomKey = () => crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']) as Promise<CryptoKey>;
+export const newRoomKey = async (): Promise<RoomKey> => rand(32);
 
-export async function wrapRoomKey(roomKey: CryptoKey, recipient: { userId: string; keyId: string; publicKey: JsonWebKey }): Promise<WrappedRoomKey> {
-  const raw = await crypto.subtle.exportKey('raw', roomKey);
-  const eph = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])) as CryptoKeyPair;
-  const pub = await crypto.subtle.importKey('jwk', recipient.publicKey, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
-  const shared = await crypto.subtle.deriveKey({ name: 'ECDH', public: pub }, eph.privateKey, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
-  const iv = rand(12);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, shared, raw);
-  return { userId: recipient.userId, keyId: recipient.keyId, wrappedKey: b64(data), iv: b64(iv), ephemeralPublicKey: await crypto.subtle.exportKey('jwk', eph.publicKey) };
+export async function wrapRoomKey(roomKey: RoomKey, recipient: { userId: string; keyId: string; publicKey: JsonWebKey }): Promise<WrappedRoomKey> {
+  const eph = p256.utils.randomSecretKey();
+  const { iv, data } = aesEncrypt(sharedKey(eph, recipient.publicKey), roomKey);
+  return { userId: recipient.userId, keyId: recipient.keyId, wrappedKey: b64(data), iv: b64(iv), ephemeralPublicKey: pubToJwk(p256.getPublicKey(eph, false)) };
 }
 
 /** Giải khóa phòng của mình (theo phiên bản); có bộ nhớ đệm trong phiên làm việc */
@@ -164,22 +206,17 @@ export async function roomKey(roomId: string, row: { version: number; keyId: str
   const hit = roomKeys.get(cacheKey);
   if (hit) return hit;
   if (!current || current.keyId !== row.keyId) throw new Error('NO_KEY');
-  const eph = await crypto.subtle.importKey('jwk', row.ephemeralPublicKey as JsonWebKey, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
-  const shared = await crypto.subtle.deriveKey({ name: 'ECDH', public: eph }, current.privateKey, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-  const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(row.iv) as BufferSource }, shared, unb64(row.wrappedKey) as BufferSource);
-  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', true, ['encrypt', 'decrypt']);
+  const key = aesDecrypt(sharedKey(current.privateKey, row.ephemeralPublicKey as JsonWebKey), unb64(row.iv), unb64(row.wrappedKey));
   roomKeys.set(cacheKey, key);
   return key;
 }
 
-export async function encryptText(key: CryptoKey, text: string) {
-  const iv = rand(12);
-  const data = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, key, enc.encode(JSON.stringify({ t: text })));
+export async function encryptText(key: RoomKey, text: string) {
+  const { iv, data } = aesEncrypt(key, enc.encode(JSON.stringify({ t: text })));
   return { iv: b64(iv), ciphertext: b64(data) };
 }
-export async function decryptText(key: CryptoKey, iv: string, ciphertext: string) {
-  const data = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(ciphertext) as BufferSource);
-  return (JSON.parse(dec.decode(data)) as { t: string }).t;
+export async function decryptText(key: RoomKey, iv: string, ciphertext: string) {
+  return (JSON.parse(dec.decode(aesDecrypt(key, unb64(iv), unb64(ciphertext)))) as { t: string }).t;
 }
 
 /** Lấy khóa công khai của các thành viên (chỉ những người đã có khóa) */
