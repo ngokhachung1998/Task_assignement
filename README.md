@@ -53,9 +53,14 @@ HTTPS giúp bảo vệ mật khẩu trên đường truyền và là điều ki�
 4. Chạy `docker compose --profile https up -d --build`. Xem chứng chỉ được cấp: `docker compose logs -f caddy` (thấy "certificate obtained successfully" là xong).
 5. Mở `https://noibo.example.com`. Từ nay luôn thêm `--profile https` khi chạy `docker compose up`.
 
-### Cài thành ứng dụng trên máy tính, điện thoại
+### Cài thành ứng dụng và nhận thông báo
 
-Khi mở trang qua HTTPS: trên Chrome/Edge bấm biểu tượng cài đặt ở thanh địa chỉ hoặc menu tài khoản > **Cài ứng dụng**; trên iPhone dùng Safari > Chia sẻ > Thêm vào MH chính. Ứng dụng đã cài hiện số thông báo và tin nhắn chưa đọc trên biểu tượng (Windows, macOS, Android có hỗ trợ) khi ứng dụng đang mở hoặc thu nhỏ. Số chưa đọc cũng hiện trên tiêu đề tab, ví dụ `(3) Hệ thống giao việc`.
+Khi mở trang qua HTTPS:
+- **Cài ứng dụng**: Chrome/Edge bấm biểu tượng cài đặt ở thanh địa chỉ hoặc menu tài khoản > **Cài ứng dụng**; iPhone dùng Safari > Chia sẻ > Thêm vào MH chính. Biểu tượng ứng dụng lấy từ logo đơn vị (Cấu hình hệ thống > Logo). Đổi logo xong cần gỡ và cài lại ứng dụng để Windows/điện thoại cập nhật biểu tượng.
+- **Thông báo đẩy**: lần đầu vào trang, bấm **Bật thông báo** ở dải thông báo phía trên (hoặc Thông báo > Tùy chọn nhận thông báo). Sau đó thiết bị nhận thông báo việc mới, phê duyệt, nhắc hạn và tin nhắn kể cả khi đã đóng ứng dụng, và biểu tượng ứng dụng hiện số chưa đọc. Có nút **Gửi thông báo thử** để kiểm tra. Đăng xuất thì thiết bị ngừng nhận thông báo của tài khoản đó.
+- Máy chủ cần ra được Internet (tới dịch vụ đẩy của Google, Microsoft, Apple, Mozilla). Khóa gửi thông báo (VAPID) tự tạo lần đầu và lưu trong CSDL; muốn cố định thì đặt `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`.
+- Windows: nếu bấm thử mà không thấy, kiểm tra Settings > System > Notifications đã bật cho Chrome/Edge và tắt chế độ Focus/Do not disturb.
+- Nếu dùng nginx trên máy chủ (certbot) thay cho Caddy, khối `location /` chuyển tiếp tới cổng 8080 cần có `proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";` để thông báo tức thời hoạt động.
 
 ## Chạy trên máy phát triển
 

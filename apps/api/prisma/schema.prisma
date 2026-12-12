@@ -156,6 +156,7 @@ model User {
   tasksAssigned      Task[]               @relation("TaskAssigner")
   participations     TaskParticipant[]
   notifications      Notification[]       @relation("NotifRecipient")
+  pushSubscriptions  PushSubscription[]
   chatMemberships    ChatMember[]
   chatMessages       ChatMessage[]
 
@@ -812,4 +813,19 @@ model ChatAttachment {
   @@index([roomId, uploaderId])
   @@index([messageId])
   @@map("chat_attachments")
+}
+
+/// Thiết bị đăng ký nhận thông báo đẩy (Web Push) của từng người
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?  @map("user_agent")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

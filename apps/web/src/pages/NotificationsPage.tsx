@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { Empty, ErrorBox, PageHeader, Pagination, Spinner, Tabs, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { fDateTime, fRelative } from '../lib/format';
+import { disablePush, enablePush, pushState, type PushState } from '../lib/pwa';
 
 interface Notif { id: string; type: string; title: string; body: string | null; taskId: string | null; readAt: string | null; createdAt: string; task?: { code: string; title: string } | null }
 interface Pref { type: string; label: string; inApp: boolean; email: boolean }
@@ -53,7 +54,10 @@ export function NotificationsPage() {
       />
       <div className="mt-4">
         {tab === 'prefs' ? (
-          <Preferences />
+          <div className="space-y-4">
+            <DevicePush />
+            <Preferences />
+          </div>
         ) : q.isLoading ? (
           <Spinner />
         ) : (
@@ -127,5 +131,57 @@ function Preferences() {
         <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>Lưu tùy chọn</button>
       </div>
     </div>
+  );
+}
+
+const PUSH_TEXT: Record<PushState, string> = {
+  on: 'Đang bật. Thiết bị này nhận thông báo việc mới, phê duyệt và tin nhắn, kể cả khi đã đóng ứng dụng.',
+  off: 'Chưa bật. Bật để nhận thông báo ngay cả khi không mở trang.',
+  denied: 'Trình duyệt đang chặn thông báo của trang này. Bấm biểu tượng ổ khóa cạnh địa chỉ trang, chọn Cho phép thông báo, rồi tải lại trang.',
+  unsupported: 'Trình duyệt này không hỗ trợ thông báo đẩy. Trên iPhone, hãy cài trang vào màn hình chính bằng Safari trước.',
+  insecure: 'Trang đang mở qua http nên trình duyệt không cho nhận thông báo. Hãy mở bằng địa chỉ https.',
+};
+
+/** Bật/tắt thông báo đẩy trên thiết bị đang dùng */
+function DevicePush() {
+  const toast = useToast();
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void pushState().then(setState), []);
+  if (!state) return null;
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+      setState(await pushState());
+    }
+  };
+  return (
+    <section className="card p-4">
+      <h2 className="font-semibold text-ink">Thông báo trên thiết bị này</h2>
+      <p className={clsx('mt-1 text-sm', state === 'on' ? 'text-jade' : 'text-muted')}>{PUSH_TEXT[state]}</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {state === 'off' && <button className="btn-primary" disabled={busy} onClick={() => run(enablePush)}>Bật thông báo</button>}
+        {state === 'on' && (
+          <>
+            <button
+              className="btn-secondary"
+              disabled={busy}
+              onClick={() => run(async () => {
+                const r = await api.post<{ sent: number }>('/notifications/push/test');
+                toast(r.sent ? 'Đã gửi thông báo thử. Nếu không thấy, kiểm tra cài đặt thông báo của Windows/điện thoại.' : 'Chưa gửi được, hãy tắt rồi bật lại thông báo', r.sent ? undefined : 'err');
+              })}
+            >
+              Gửi thông báo thử
+            </button>
+            <button className="btn-ghost" disabled={busy} onClick={() => run(disablePush)}>Tắt trên thiết bị này</button>
+          </>
+        )}
+      </div>
+    </section>
   );
 }

@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import * as nodemailer from 'nodemailer';
-import { promises as fsp, existsSync } from 'fs';
+import { promises as fsp, existsSync, statSync } from 'fs';
 import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -98,6 +98,31 @@ export class SettingsService {
     }
     return { file: path.resolve('assets/logo-default.jpg'), mime: 'image/jpeg' };
   }
+  private iconCache = new Map<string, Buffer>();
+  /** Ảnh vuông PNG từ logo (nền trắng, chừa lề) để làm biểu tượng ứng dụng; null nếu không xử lý được ảnh */
+  async appIcon(size: number): Promise<Buffer | null> {
+    const { file } = this.logoFile();
+    const key = `${file}:${statSync(file).mtimeMs}:${size}`;
+    const hit = this.iconCache.get(key);
+    if (hit) return hit;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const sharp = require('sharp');
+      const inner = Math.round(size * 0.86);
+      const logo = await sharp(file).resize(inner, inner, { fit: 'contain', background: '#ffffff' }).flatten({ background: '#ffffff' }).png().toBuffer();
+      const out: Buffer = await sharp({ create: { width: size, height: size, channels: 4, background: '#ffffff' } })
+        .composite([{ input: logo, gravity: 'center' }])
+        .png()
+        .toBuffer();
+      this.iconCache.clear();
+      this.iconCache.set(key, out);
+      return out;
+    } catch (e) {
+      this.logger.warn(`Không tạo được biểu tượng ứng dụng từ logo: ${(e as Error).message}`);
+      return null;
+    }
+  }
+
   async saveLogo(buf: Buffer, ext: 'png' | 'jpg' | 'webp', userId: string) {
     await fsp.mkdir(this.brandingDir(), { recursive: true });
     for (const e of ['png', 'jpg', 'webp']) await fsp.rm(path.join(this.brandingDir(), `logo.${e}`), { force: true });

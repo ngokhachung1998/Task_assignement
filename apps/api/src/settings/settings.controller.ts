@@ -42,6 +42,24 @@ export class SettingsController {
     createReadStream(file).pipe(res);
   }
 
+  /** Biểu tượng ứng dụng (khi cài trang thành ứng dụng hoặc tạo lối tắt) dựng từ logo đơn vị, ảnh vuông PNG */
+  @Public()
+  @Get('app-icon/:size')
+  async appIcon(@Param('size') size: string, @Res() res: Response) {
+    const n = Number(String(size).replace(/\.png$/, ''));
+    if (![180, 192, 512].includes(n)) throw badRequest('Kích thước không hợp lệ');
+    const png = await this.settings.appIcon(n);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!png) {
+      const { file, mime } = this.settings.logoFile();
+      res.setHeader('Content-Type', mime);
+      return createReadStream(file).pipe(res);
+    }
+    res.setHeader('Content-Type', 'image/png');
+    res.end(png);
+  }
+
   @RequirePermission(P.SETTINGS_MANAGE)
   @Post('logo')
   @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }))

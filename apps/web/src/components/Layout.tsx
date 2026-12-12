@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fRelative } from '../lib/format';
 import { useOrg } from '../lib/org';
-import { canPromptInstall, isInstalledApp, isSecure, onInstallChange, promptInstall, setUnreadBadge } from '../lib/pwa';
+import { canPromptInstall, enablePush, isInstalledApp, isSecure, onInstallChange, onOpenFromNotification, promptInstall, pushState, refreshPush, setUnreadBadge, type PushState } from '../lib/pwa';
 import { connectSocket, subscribe } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
@@ -34,6 +34,9 @@ export function Layout() {
   const badge = (unread.data?.unread ?? 0) + (chatUnread.data?.unread ?? 0);
   useEffect(() => setUnreadBadge(badge), [badge]);
   useEffect(() => () => setUnreadBadge(0), []);
+  // Thông báo đẩy: gửi lại đăng ký của thiết bị; bấm thông báo thì mở đúng màn hình
+  useEffect(() => void refreshPush(), []);
+  useEffect(() => onOpenFromNotification((url) => nav(url)), [nav]);
   useEffect(
     () =>
       subscribe('chat:message', (p: { roomId: string; message: { senderId: string | null }; senderName?: string }) => {
@@ -190,6 +193,7 @@ export function Layout() {
         <UserMenu name={me.fullName} userId={me.id} sub={me.position?.name ?? me.roles[0]?.name} onLogout={logout} />
       </header>
       <main className="mx-auto max-w-[1400px] px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:pb-10">
+        <PushBanner />
         <Outlet />
         {org && (
           <footer className="mt-10 border-t border-line pt-4 text-xs leading-relaxed text-muted">
@@ -342,6 +346,43 @@ function NotificationBell({ unread }: { unread: number }) {
           <Link to="/notifications" onClick={() => setOpen(false)} className="block px-4 py-2.5 text-center text-sm text-sky hover:underline">Xem tất cả</Link>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Lời mời bật thông báo trên thiết bị (chỉ hiện khi trang chạy qua HTTPS và chưa bật) */
+function PushBanner() {
+  const toast = useToast();
+  const [state, setState] = useState<PushState | null>(null);
+  const [hidden, setHidden] = useState(() => localStorage.getItem('tms-push-later') === '1');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => void pushState().then(setState), []);
+  if (hidden || state !== 'off') return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg bg-sky-50 px-4 py-3 ring-1 ring-sky/20" role="region" aria-label="Bật thông báo">
+      <Bell className="size-5 shrink-0 text-sky" aria-hidden />
+      <p className="min-w-0 flex-1 text-sm">Bật thông báo để nhận ngay việc được giao, phê duyệt và tin nhắn mới, kể cả khi đã đóng ứng dụng.</p>
+      <div className="flex gap-2">
+        <button className="btn-ghost min-h-9 text-sm" onClick={() => { localStorage.setItem('tms-push-later', '1'); setHidden(true); }}>Để sau</button>
+        <button
+          className="btn-primary min-h-9 text-sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              const s = await enablePush();
+              setState(s);
+              toast(s === 'on' ? 'Đã bật thông báo trên thiết bị này' : s === 'denied' ? 'Trình duyệt đang chặn thông báo. Bấm biểu tượng ổ khóa cạnh địa chỉ trang để cho phép.' : 'Chưa bật được thông báo', s === 'on' ? undefined : 'err');
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          Bật thông báo
+        </button>
+      </div>
     </div>
   );
 }

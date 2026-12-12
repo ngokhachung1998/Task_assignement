@@ -23,6 +23,7 @@ import { AvatarController } from './users/avatar.controller';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { NotificationsService } from './notifications/notifications.service';
+import { PushService } from './notifications/push.service';
 import { RemindersService } from './notifications/reminders.service';
 import { OrgController } from './org/org.controller';
 import { PrismaModule } from './prisma/prisma.service';
@@ -54,7 +55,7 @@ import { UsersController } from './users/users.controller';
     TasksController, FilesController, NotificationsController, PresenceController, AvatarController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
   ],
   providers: [
-    UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, RemindersService,
+    UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, PushService, RemindersService,
     TaskAccessService, TasksService, WorkflowService, SchedulerService, FilesService, DashboardService, ReportsService, BackupService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

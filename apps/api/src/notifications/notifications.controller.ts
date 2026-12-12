@@ -1,12 +1,13 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsIn, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsOptional, IsString, IsUrl, MaxLength, ValidateNested } from 'class-validator';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser } from '../common/decorators';
 import { PageQuery, paged } from '../common/pagination';
 import { PrismaService } from '../prisma/prisma.service';
 import { EMAIL_DEFAULT_ON, NOTIFICATION_TYPES, NotificationType } from './notification-types';
 import { NotificationsService } from './notifications.service';
+import { PushService } from './push.service';
 
 class NotifQuery extends PageQuery {
   @IsOptional() @IsIn(['all', 'unread']) filter?: 'all' | 'unread';
@@ -16,13 +17,50 @@ class PrefItem {
   @IsBoolean() inApp: boolean;
   @IsBoolean() email: boolean;
 }
+class PushKeysDto {
+  @IsString() @MaxLength(200) p256dh: string;
+  @IsString() @MaxLength(100) auth: string;
+}
+class PushSubscribeDto {
+  @IsUrl({ protocols: ['https'], require_tld: false }) @MaxLength(1000) endpoint: string;
+  @ValidateNested() @Type(() => PushKeysDto) keys: PushKeysDto;
+}
+class PushUnsubscribeDto {
+  @IsString() @MaxLength(1000) endpoint: string;
+}
 class PrefsDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => PrefItem) items: PrefItem[];
 }
 
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private prisma: PrismaService, private svc: NotificationsService) {}
+  constructor(private prisma: PrismaService, private svc: NotificationsService, private push: PushService) {}
+
+  /** Khóa công khai để trình duyệt đăng ký nhận thông báo đẩy */
+  @Get('push/key')
+  pushKey() {
+    return { publicKey: this.push.publicKey() };
+  }
+
+  @Post('push/subscribe')
+  @HttpCode(200)
+  pushSubscribe(@Body() dto: PushSubscribeDto, @CurrentUser() u: AuthUser, @Headers('user-agent') ua?: string) {
+    return this.push.subscribe(u.id, dto, ua);
+  }
+
+  @Post('push/unsubscribe')
+  @HttpCode(200)
+  pushUnsubscribe(@Body() dto: PushUnsubscribeDto, @CurrentUser() u: AuthUser) {
+    return this.push.unsubscribe(u.id, dto.endpoint);
+  }
+
+  /** Gửi thử một thông báo tới các thiết bị của chính mình */
+  @Post('push/test')
+  @HttpCode(200)
+  async pushTest(@CurrentUser() u: AuthUser) {
+    const sent = await this.push.sendNow([u.id], { title: 'Thông báo thử', body: 'Thiết bị này đã nhận được thông báo từ hệ thống giao việc.', url: '/notifications', tag: 'test' });
+    return { sent };
+  }
 
   @Get()
   async list(@Query() q: NotifQuery, @CurrentUser() u: AuthUser) {

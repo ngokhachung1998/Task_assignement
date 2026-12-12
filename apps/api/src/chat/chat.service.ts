@@ -7,6 +7,7 @@ import { AuthUser } from '../common/auth-user';
 import { RequestMeta } from '../common/decorators';
 import { badRequest, forbidden, notFound } from '../common/errors';
 import { NotificationsGateway } from '../notifications/notifications.gateway';
+import { PushService } from '../notifications/push.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskAccessService } from '../tasks/task-access.service';
 import { openBytes, openJson, sealBytes, sealJson } from './chat-crypto';
@@ -39,7 +40,7 @@ function present(r: MsgRow) {
  */
 @Injectable()
 export class ChatService implements OnModuleInit {
-  constructor(private prisma: PrismaService, private audit: AuditService, private gateway: NotificationsGateway, private access: TaskAccessService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private gateway: NotificationsGateway, private access: TaskAccessService, private push: PushService) {}
 
   /** Dọn tệp .bin của tính năng mã hóa đầu-cuối cũ (không còn mở được) */
   async onModuleInit() {
@@ -205,7 +206,7 @@ export class ChatService implements OnModuleInit {
   }
 
   async send(u: AuthUser, roomId: string, dto: SendMessageDto) {
-    await this.member(u, roomId);
+    const me = await this.member(u, roomId);
     const text = (dto.text ?? '').trim();
     const refs = dto.attachments ?? [];
     const attIds = [...new Set(refs.map((a) => a.id))];
@@ -233,6 +234,12 @@ export class ChatService implements OnModuleInit {
       return present(x);
     });
     this.notifyRoom(roomId, 'chat:message', { roomId, message: msg, senderName: u.fullName });
+    // Thông báo đẩy tới thiết bị của các thành viên khác (kể cả khi đã đóng ứng dụng)
+    const others = (await this.prisma.chatMember.findMany({ where: { roomId, userId: { not: u.id } }, select: { userId: true } })).map((x) => x.userId);
+    const p = msg.payload;
+    const files = p?.f ?? [];
+    const preview = p?.t || (p?.k ? `[Công việc] ${p.k.code} ${p.k.title}` : files.length ? (files.every((f) => f.type.startsWith('image/')) ? '[Ảnh]' : `[Tệp] ${files[0].name}`) : '');
+    this.push.send(others, { title: me.room.type === 'GROUP' ? `${u.fullName} · ${me.room.name ?? 'Nhóm'}` : u.fullName, body: preview, url: `/chat/${roomId}`, tag: `chat-${roomId}` });
     return msg;
   }
 

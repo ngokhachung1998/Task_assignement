@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { api, refreshToken, setAccessToken, setUnauthorizedHandler } from './api';
 import { clearLegacyChatKeys } from './chat';
+import { disablePush } from './pwa';
 import type { Me } from './types';
 
 interface AuthCtx {
@@ -45,6 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearLegacyChatKeys();
   };
   const logout = async () => {
+    // Máy dùng chung: người sau không nhận thông báo của người trước
+    await disablePush().catch(() => undefined);
     await api.post('/auth/logout').catch(() => undefined);
     setAccessToken(null);
     setMe(null);
