@@ -216,7 +216,7 @@ function NewChat({ onClose }: { onClose: () => void }) {
       <div className="space-y-4">
         {tab === 'GROUP' && <Field label="Tên nhóm" required><input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} placeholder="Ví dụ: Dự án website khách hàng A" /></Field>}
         <Field label={tab === 'DIRECT' ? 'Nhắn cho' : 'Thành viên'} required>
-          <UserPicker users={others} value={ids} onChange={setIds} multiple={tab === 'GROUP'} />
+          <UserPicker users={others} value={ids} onChange={setIds} multiple={tab === 'GROUP'} inline />
         </Field>
         <ErrorBox error={err} />
       </div>
@@ -508,7 +508,7 @@ function MembersPanel({ room, onClose }: { room: RoomDetail; onClose: () => void
       </ul>
       <button className="btn-ghost m-3 text-seal" onClick={() => remove(room.members.find((m) => m.id === me!.id)!)}><LogOut className="size-4" /> Rời nhóm</button>
       <Modal open={adding !== null} onClose={() => setAdding(null)} title="Thêm thành viên" footer={<><button className="btn-secondary" onClick={() => setAdding(null)}>Hủy bỏ</button><button className="btn-primary" onClick={add}>Thêm vào nhóm</button></>}>
-        <UserPicker users={users.data ?? []} value={adding ?? []} onChange={setAdding} exclude={memberIds} />
+        <UserPicker users={users.data ?? []} value={adding ?? []} onChange={setAdding} exclude={memberIds} inline />
         <p className="mt-2 text-xs text-muted">Thành viên mới đọc được tin nhắn từ lúc được thêm vào.</p>
       </Modal>
       <Modal

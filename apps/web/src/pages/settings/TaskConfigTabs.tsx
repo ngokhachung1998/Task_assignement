@@ -261,7 +261,7 @@ function WorkflowDialog({ w, users, onClose, onSaved }: { w: any; users: UserLit
                 </div>
                 {s.approverType === 'SPECIFIC_USER' && (
                   <div className="sm:col-start-2 sm:col-span-3">
-                    <UserPicker users={users} value={s.approverUserId ? [s.approverUserId] : []} onChange={(ids) => setStep(i, { approverUserId: ids[0] ?? '' })} multiple={false} placeholder="Chọn người phê duyệt…" />
+                    <UserPicker users={users} value={s.approverUserId ? [s.approverUserId] : []} onChange={(ids) => setStep(i, { approverUserId: ids[0] ?? '' })} multiple={false} placeholder="Chọn người phê duyệt…" inline />
                   </div>
                 )}
               </li>
