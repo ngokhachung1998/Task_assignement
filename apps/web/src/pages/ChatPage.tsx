@@ -1,16 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { format, isToday, isYesterday } from 'date-fns';
-import { ArrowLeft, Lock, LogOut, MessageCirclePlus, Pencil, Search, SendHorizontal, ShieldCheck, Undo2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Lock, Paperclip, LogOut, MessageCirclePlus, Pencil, Search, SendHorizontal, ShieldCheck, Undo2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Avatar, Empty, ErrorBox, Field, Modal, Spinner, Tabs, UserPicker, useToast } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import {
-  currentKey, decryptText, encryptText, loadKey, newRoomKey, onKeyChange, publicKeys, resetKeys, roomKey, unlockWithPassword, wrapRoomKey, WrongKeyPasswordError, type RoomKey,
+  currentKey, decryptPayload, encryptPayload, type ChatPayload, loadKey, newRoomKey, onKeyChange, publicKeys, resetKeys, roomKey, unlockWithPassword, wrapRoomKey, WrongKeyPasswordError, type RoomKey,
 } from '../lib/chatCrypto';
 import { subscribe } from '../lib/socket';
+import { Attachments, fileLabel, PendingFiles, uploadEncrypted } from './chatFiles';
 import { UserLite } from '../lib/types';
 
 interface Member { id: string; fullName: string; department?: { name: string } | null; position?: { name: string } | null; role: 'OWNER' | 'MEMBER'; hasKey?: boolean }
@@ -27,12 +28,12 @@ const shortTime = (d: string) => {
 };
 
 /** Giải mã một tin nhắn bằng khóa phòng tương ứng */
-async function decryptMsg(roomId: string, keys: KeyRow[], m: Msg) {
-  if (m.systemText) return m.systemText;
+async function decryptMsg(roomId: string, keys: KeyRow[], m: Msg): Promise<ChatPayload | null> {
+  if (m.systemText) return { t: m.systemText };
   if (m.recalledAt || !m.ciphertext || !m.iv) return null;
   const row = keys.find((k) => k.version === m.keyVersion);
   if (!row) throw new Error('NO_KEY');
-  return decryptText(await roomKey(roomId, row), m.iv, m.ciphertext);
+  return decryptPayload(await roomKey(roomId, row), m.iv, m.ciphertext);
 }
 
 function useChatKey() {
@@ -104,7 +105,7 @@ function RoomRow({ r, active, meId }: { r: RoomItem; active: boolean; meId: stri
     const m = r.lastMessage;
     if (!m) return setPreview('Chưa có tin nhắn');
     if (m.recalledAt) return setPreview('Tin nhắn đã được thu hồi');
-    decryptMsg(r.id, r.keys, m).then((t) => setPreview(t ?? ''), () => setPreview('Tin nhắn đã mã hóa'));
+    decryptMsg(r.id, r.keys, m).then((p) => setPreview(p ? p.t || fileLabel(p.f ?? []) : ''), () => setPreview('Tin nhắn đã mã hóa'));
   }, [r]);
   const title = roomTitle(r, meId);
   return (
@@ -232,7 +233,25 @@ function Conversation({ roomId }: { roomId: string }) {
   const toast = useToast();
   const room = useQuery({ queryKey: ['chat-room', roomId], queryFn: () => api.get<RoomDetail>(`/chat/rooms/${roomId}`), retry: false });
   const [msgs, setMsgs] = useState<Msg[]>([]);
-  const [texts, setTexts] = useState<Record<string, string | null | false>>({});
+  const [texts, setTexts] = useState<Record<string, ChatPayload | null | false>>({});
+  const [files, setFiles] = useState<File[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const limits = useQuery({ queryKey: ['chat-limits'], queryFn: () => api.get<{ maxFileBytes: number; maxFilesPerMessage: number }>('/chat/limits'), staleTime: Infinity });
+  const addFiles = (list: FileList | File[] | null) => {
+    if (!list) return;
+    const max = limits.data?.maxFileBytes ?? 25 * 1024 * 1024;
+    const maxN = limits.data?.maxFilesPerMessage ?? 10;
+    const ok: File[] = [];
+    for (const f of Array.from(list)) {
+      if (f.size > max) toast(`"${f.name}" vượt quá ${Math.round(max / 1048576)} MB`, 'err');
+      else ok.push(f);
+    }
+    setFiles((cur) => {
+      const next = [...cur, ...ok];
+      if (next.length > maxN) toast(`Mỗi tin nhắn gửi tối đa ${maxN} tệp`, 'err');
+      return next.slice(0, maxN);
+    });
+  };
   const [hasMore, setHasMore] = useState(true);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
@@ -328,15 +347,19 @@ function Conversation({ roomId }: { roomId: string }) {
   const currentRow = r?.keys.find((k) => k.version === r.currentKeyVersion);
   const send = async (retry = true): Promise<void> => {
     const text = draft.trim();
-    if (!text || !r || !currentRow) return;
+    if ((!text && !files.length) || !r || !currentRow) return;
     setSending(true);
     try {
       const k = await roomKey(roomId, currentRow);
-      const body = await encryptText(k, text);
-      const m = await api.post<Msg>(`/chat/rooms/${roomId}/messages`, { keyVersion: r.currentKeyVersion, ...body });
-      setTexts((x) => ({ ...x, [m.id]: text }));
+      const metas = [];
+      for (const f of files) metas.push(await uploadEncrypted(roomId, f));
+      const payload: ChatPayload = metas.length ? { t: text, f: metas } : { t: text };
+      const body = await encryptPayload(k, payload);
+      const m = await api.post<Msg>(`/chat/rooms/${roomId}/messages`, { keyVersion: r.currentKeyVersion, ...body, attachmentIds: metas.map((x) => x.id) });
+      setTexts((x) => ({ ...x, [m.id]: payload }));
       setMsgs((x) => (x.some((y) => y.id === m.id) ? x : [...x, m]));
       setDraft('');
+      setFiles([]);
       setTimeout(() => scrollEnd(true), 30);
       qc.invalidateQueries({ queryKey: ['chat-rooms'] });
     } catch (e) {
@@ -413,7 +436,10 @@ function Conversation({ roomId }: { roomId: string }) {
                       ) : t === undefined ? (
                         <span className="opacity-60">…</span>
                       ) : (
-                        <span className="whitespace-pre-wrap break-words">{t}</span>
+                        <>
+                          {!!t?.f?.length && <div className={clsx(t.t && 'mb-1.5')}><Attachments roomId={roomId} files={t.f} mine={mine} /></div>}
+                          {t?.t && <span className="whitespace-pre-wrap break-words">{t.t}</span>}
+                        </>
                       )}
                       <div className={clsx('mt-0.5 text-right text-[11px]', mine ? 'text-white/60' : 'text-muted')}>{format(new Date(m.createdAt), 'HH:mm')}</div>
                     </div>
@@ -424,7 +450,14 @@ function Conversation({ roomId }: { roomId: string }) {
           })}
         </div>
         {currentRow ? (
+          <div
+            onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+            onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); } }}
+          >
+          <PendingFiles files={files} onRemove={(i) => setFiles((x) => x.filter((_, j) => j !== i))} />
           <form className="flex items-end gap-2 border-t border-line bg-white p-2.5 sm:p-3" onSubmit={(e) => { e.preventDefault(); send(); }}>
+            <input ref={fileInput} type="file" multiple className="sr-only" tabIndex={-1} onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+            <button type="button" className="btn-ghost min-h-11 min-w-11 px-2.5" onClick={() => fileInput.current?.click()} disabled={sending} aria-label="Đính kèm ảnh hoặc tệp" title="Đính kèm ảnh hoặc tệp"><Paperclip className="size-5" /></button>
             <label className="sr-only" htmlFor="chat-input">Soạn tin nhắn</label>
             <textarea
               id="chat-input"
@@ -434,10 +467,12 @@ function Conversation({ roomId }: { roomId: string }) {
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={onKey}
+              onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files); } }}
               maxLength={10000}
             />
-            <button className="btn-primary min-h-11 min-w-11 px-3" disabled={sending || !draft.trim()} aria-label="Gửi"><SendHorizontal className="size-5" /></button>
+            <button className="btn-primary min-h-11 min-w-11 px-3" disabled={sending || (!draft.trim() && !files.length)} aria-label="Gửi">{sending && files.length ? <Spinner /> : <SendHorizontal className="size-5" />}</button>
           </form>
+          </div>
         ) : (
           <p className="border-t border-line bg-amber-50 px-4 py-3 text-sm text-amber">Đang chờ thành viên khác chia sẻ khóa mã hóa cho bạn. Việc này diễn ra tự động khi họ mở cuộc trò chuyện.</p>
         )}

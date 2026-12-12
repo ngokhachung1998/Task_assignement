@@ -211,12 +211,29 @@ export async function roomKey(roomId: string, row: { version: number; keyId: str
   return key;
 }
 
-export async function encryptText(key: RoomKey, text: string) {
-  const { iv, data } = aesEncrypt(key, enc.encode(JSON.stringify({ t: text })));
+/** Thông tin tệp đính kèm, nằm trong nội dung đã mã hóa (máy chủ không thấy tên, loại, khóa tệp) */
+export interface FileMeta { id: string; name: string; type: string; size: number; key: string; iv: string; w?: number; h?: number }
+export interface ChatPayload { t: string; f?: FileMeta[] }
+
+export async function encryptPayload(key: RoomKey, payload: ChatPayload) {
+  const { iv, data } = aesEncrypt(key, enc.encode(JSON.stringify(payload)));
   return { iv: b64(iv), ciphertext: b64(data) };
 }
-export async function decryptText(key: RoomKey, iv: string, ciphertext: string) {
-  return (JSON.parse(dec.decode(aesDecrypt(key, unb64(iv), unb64(ciphertext)))) as { t: string }).t;
+export async function decryptPayload(key: RoomKey, iv: string, ciphertext: string): Promise<ChatPayload> {
+  const p = JSON.parse(dec.decode(aesDecrypt(key, unb64(iv), unb64(ciphertext)))) as ChatPayload;
+  return { t: typeof p.t === 'string' ? p.t : '', f: Array.isArray(p.f) ? p.f : undefined };
+}
+export const encryptText = (key: RoomKey, text: string) => encryptPayload(key, { t: text });
+export const decryptText = async (key: RoomKey, iv: string, ciphertext: string) => (await decryptPayload(key, iv, ciphertext)).t;
+
+/** Mã hóa nội dung tệp bằng khóa ngẫu nhiên riêng cho từng tệp */
+export function encryptBytes(bytes: Uint8Array) {
+  const key = rand(32);
+  const { iv, data } = aesEncrypt(key, bytes);
+  return { key: b64(key), iv: b64(iv), data };
+}
+export function decryptBytes(key: string, iv: string, data: Uint8Array) {
+  return aesDecrypt(unb64(key), unb64(iv), data);
 }
 
 /** Lấy khóa công khai của các thành viên (chỉ những người đã có khóa) */

@@ -461,6 +461,31 @@ describe('Tin nhắn mã hóa đầu-cuối', () => {
     expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: m.body.id } })).ciphertext).toBeNull();
   });
 
+  it('tệp đính kèm: chỉ lưu dữ liệu đã mã hóa, chỉ thành viên tải được, gửi một lần, thu hồi thì xóa tệp', async () => {
+    const upload = (who: string) => request(http).post(`/api/v1/chat/rooms/${direct}/attachments`).set('Authorization', `Bearer ${tokens[who]}`);
+    const blob = Buffer.from('DU_LIEU_DA_MA_HOA_' + 'x'.repeat(100));
+    const up = await upload('nv.nam').attach('file', blob, 'blob');
+    expect(up.status).toBe(201);
+    expect(up.body.size).toBe(blob.length);
+    expect((await upload('admin').attach('file', blob, 'blob')).status).toBe(404);
+    const url = `/chat/rooms/${direct}/attachments/${up.body.id}`;
+    // chưa gửi: người nhận chưa tải được, người tải lên thì được
+    expect((await as('nv.linh').get(url)).status).toBe(404);
+    expect((await as('nv.nam').get(url)).status).toBe(200);
+    // không gửi được tệp của người khác
+    expect((await as('nv.linh').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'c', attachmentIds: [up.body.id] })).status).toBe(400);
+    const m = await as('nv.nam').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'c', attachmentIds: [up.body.id] });
+    expect(m.status).toBe(201);
+    expect((await as('nv.nam').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'c', attachmentIds: [up.body.id] })).status).toBe(400);
+    const got = await as('nv.linh').get(url).buffer(true).parse((res, cb) => { const d: Buffer[] = []; res.on('data', (c: Buffer) => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); });
+    expect(got.status).toBe(200);
+    expect(Buffer.compare(got.body, blob)).toBe(0);
+    for (const who of ['admin', 'tp.kinhdoanh']) expect((await as(who).get(url)).status).toBe(404);
+    expect((await as('nv.nam').post(`/chat/rooms/${direct}/messages/${m.body.id}/recall`)).status).toBe(200);
+    expect((await as('nv.linh').get(url)).status).toBe(404);
+    expect(await prisma.chatAttachment.count({ where: { id: up.body.id } })).toBe(0);
+  });
+
   it('nhóm: chia sẻ lại khóa cho thành viên mới có khóa, mời ra thì bắt buộc đổi khóa', async () => {
     const g = await as('nv.nam').post('/chat/rooms', {
       type: 'GROUP', name: 'Nhóm kinh doanh', memberIds: [ids['nv.linh'], ids['tp.kinhdoanh']], keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)],
