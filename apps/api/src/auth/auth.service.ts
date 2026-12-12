@@ -106,6 +106,11 @@ export class AuthService {
     await this.prisma.userSession.updateMany({ where: { id: sessionId, revokedAt: null }, data: { revokedAt: new Date() } });
   }
 
+  async checkPassword(userId: string, password: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
+    return verifyPassword(user.passwordHash, password);
+  }
+
   async changePassword(userId: string, current: string, next: string, keepSessionId: string, meta: RequestMeta) {
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     if (!(await verifyPassword(user.passwordHash, current))) throw badRequest('Mật khẩu hiện tại không đúng', 'WRONG_PASSWORD');

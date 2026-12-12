@@ -8,6 +8,7 @@ import './index.css';
 import { ApiError } from './lib/api';
 import { AuthProvider, useAuth } from './lib/auth';
 import { ForcedPasswordPage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from './pages/AuthPages';
+import { ChatPage } from './pages/ChatPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -70,6 +71,8 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="tasks/:id/edit" element={<TaskFormPage />} />
                 <Route path="tasks/:view" element={<TaskListPageOrDetail />} />
                 <Route path="tasks" element={<Navigate to="/tasks/my" replace />} />
+                <Route path="chat" element={<ChatPage />} />
+                <Route path="chat/:roomId" element={<ChatPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
                 <Route path="org" element={<OrgPage />} />
                 <Route path="reports" element={<ReportsPage />} />

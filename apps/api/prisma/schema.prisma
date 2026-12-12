@@ -155,6 +155,9 @@ model User {
   tasksAssigned      Task[]               @relation("TaskAssigner")
   participations     TaskParticipant[]
   notifications      Notification[]       @relation("NotifRecipient")
+  chatKey            ChatUserKey?
+  chatMemberships    ChatMember[]
+  chatMessages       ChatMessage[]
 
   @@map("users")
 }
@@ -722,4 +725,94 @@ model BackupJob {
   createdBy  String?   @map("created_by") @db.Uuid
 
   @@map("backup_jobs")
+}
+
+// ============ TIN NHẮN NỘI BỘ (mã hóa đầu-cuối) ============
+// Máy chủ chỉ lưu bản mã. Khóa phòng được mã hóa riêng cho từng thành viên bằng khóa công khai của họ;
+// khóa bí mật của người dùng được bọc bằng mật khẩu đăng nhập ngay trên trình duyệt.
+enum ChatRoomType {
+  DIRECT
+  GROUP
+}
+
+enum ChatMemberRole {
+  OWNER
+  MEMBER
+}
+
+model ChatUserKey {
+  userId            String   @id @map("user_id") @db.Uuid
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  keyId             String   @map("key_id") @db.Uuid
+  publicKey         Json     @map("public_key")
+  wrappedPrivateKey String   @map("wrapped_private_key")
+  salt              String
+  iv                String
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("chat_user_keys")
+}
+
+model ChatRoom {
+  id                String         @id @default(uuid()) @db.Uuid
+  type              ChatRoomType
+  name              String?
+  directKey         String?        @unique @map("direct_key")
+  createdBy         String         @map("created_by") @db.Uuid
+  currentKeyVersion Int            @default(1) @map("current_key_version")
+  needsRotation     Boolean        @default(false) @map("needs_rotation")
+  lastMessageAt     DateTime?      @map("last_message_at") @db.Timestamptz
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  members           ChatMember[]
+  keys              ChatRoomKey[]
+  messages          ChatMessage[]
+
+  @@map("chat_rooms")
+}
+
+model ChatMember {
+  roomId         String         @map("room_id") @db.Uuid
+  userId         String         @map("user_id") @db.Uuid
+  room           ChatRoom       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user           User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           ChatMemberRole @default(MEMBER)
+  fromKeyVersion Int            @default(1) @map("from_key_version")
+  joinedAt       DateTime       @default(now()) @map("joined_at") @db.Timestamptz
+  lastReadAt     DateTime       @default(now()) @map("last_read_at") @db.Timestamptz
+
+  @@id([roomId, userId])
+  @@index([userId])
+  @@map("chat_members")
+}
+
+model ChatRoomKey {
+  roomId             String   @map("room_id") @db.Uuid
+  version            Int
+  userId             String   @map("user_id") @db.Uuid
+  room               ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  keyId              String   @map("key_id") @db.Uuid
+  wrappedKey         String   @map("wrapped_key")
+  iv                 String
+  ephemeralPublicKey Json     @map("ephemeral_public_key")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@id([roomId, version, userId])
+  @@map("chat_room_keys")
+}
+
+model ChatMessage {
+  id          String    @id @default(uuid()) @db.Uuid
+  roomId      String    @map("room_id") @db.Uuid
+  room        ChatRoom  @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  senderId    String?   @map("sender_id") @db.Uuid
+  sender      User?     @relation(fields: [senderId], references: [id], onDelete: SetNull)
+  keyVersion  Int?      @map("key_version")
+  iv          String?
+  ciphertext  String?
+  systemText  String?   @map("system_text")
+  recalledAt  DateTime? @map("recalled_at") @db.Timestamptz
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([roomId, createdAt])
+  @@map("chat_messages")
 }

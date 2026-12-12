@@ -19,6 +19,8 @@ import { FilesService } from './files/files.service';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsGateway } from './notifications/notifications.gateway';
 import { PresenceController } from './notifications/presence.controller';
+import { ChatController } from './chat/chat.controller';
+import { ChatService } from './chat/chat.service';
 import { NotificationsService } from './notifications/notifications.service';
 import { RemindersService } from './notifications/reminders.service';
 import { OrgController } from './org/org.controller';
@@ -48,10 +50,10 @@ import { UsersController } from './users/users.controller';
   ],
   controllers: [
     AuthController, MeController, UsersController, OrgController, RolesController, SettingsController, TaskConfigController,
-    TasksController, FilesController, NotificationsController, PresenceController, DashboardController, ReportsController, AuditController, BackupController,
+    TasksController, FilesController, NotificationsController, PresenceController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
   ],
   providers: [
-    UserLoader, AuthService, SettingsService, NotificationsGateway, NotificationsService, RemindersService,
+    UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, RemindersService,
     TaskAccessService, TasksService, WorkflowService, SchedulerService, FilesService, DashboardService, ReportsService, BackupService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
