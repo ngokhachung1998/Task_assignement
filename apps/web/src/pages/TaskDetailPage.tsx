@@ -651,7 +651,7 @@ function TransferDialog({ open, onClose, t, onDone }: { open: boolean; onClose: 
     >
       <div className="space-y-3">
         <p className="text-sm">Người chịu trách nhiệm hiện tại: <b className="font-medium">{owner?.user.fullName}</b></p>
-        <Field label="Chuyển cho" required><UserPicker users={users.data ?? []} value={to} onChange={setTo} multiple={false} exclude={[owner?.userId]} /></Field>
+        <Field label="Chuyển cho" required><UserPicker users={users.data ?? []} value={to} onChange={setTo} multiple={false} exclude={[owner?.userId]} inline /></Field>
         <Field label="Lý do" required><textarea className="textarea" value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         <ErrorBox error={err} />
       </div>

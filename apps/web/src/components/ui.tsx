@@ -278,9 +278,11 @@ export const useToast = () => useContext(ToastCtx);
 
 // ---------------- Chọn người ----------------
 export function UserPicker({
-  users, value, onChange, multiple = true, placeholder = 'Tìm theo tên…', exclude = [],
+  users, value, onChange, multiple = true, placeholder = 'Tìm theo tên…', exclude = [], inline = false,
 }: {
   users: UserLite[]; value: string[]; onChange: (ids: string[]) => void; multiple?: boolean; placeholder?: string; exclude?: string[];
+  /** Hiện danh sách kết quả ngay dưới ô tìm (không nổi lên), dùng trong hộp thoại để không bị cắt */
+  inline?: boolean;
 }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -318,7 +320,7 @@ export function UserPicker({
         )}
       </div>
       {open && filtered.length > 0 && (
-        <ul className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-md border border-line bg-white py-1 shadow-lg" role="listbox">
+        <ul className={clsx('mt-1 max-h-64 w-full overflow-auto rounded-md border border-line bg-white py-1', inline ? 'relative' : 'absolute z-30 shadow-lg')} role="listbox">
           {filtered.map((u) => (
             <li key={u.id}>
               <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ink-50 cursor-pointer" onClick={() => pick(u.id)}>

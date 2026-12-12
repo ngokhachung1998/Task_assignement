@@ -439,8 +439,8 @@ function TeamsTab() {
                   {ref.depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                 </select>
               </Field>
-              <Field label="Trưởng nhóm"><UserPicker users={ref.users} value={v.leaderId ? [v.leaderId] : []} onChange={(ids) => set('leaderId', ids[0] ?? '')} multiple={false} /></Field>
-              <Field label="Thành viên"><UserPicker users={ref.users} value={v.memberIds} onChange={(ids) => set('memberIds', ids)} /></Field>
+              <Field label="Trưởng nhóm"><UserPicker users={ref.users} value={v.leaderId ? [v.leaderId] : []} onChange={(ids) => set('leaderId', ids[0] ?? '')} multiple={false} inline /></Field>
+              <Field label="Thành viên"><UserPicker users={ref.users} value={v.memberIds} onChange={(ids) => set('memberIds', ids)} inline /></Field>
             </>
           )}
         />
