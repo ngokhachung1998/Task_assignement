@@ -10,7 +10,7 @@ import { ScopeService } from '../common/scope.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RemindersService } from '../notifications/reminders.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { isProductionType, SettingsService } from '../settings/settings.service';
+import { SettingsService } from '../settings/settings.service';
 import { CreateTaskDto, TaskListQuery, UpdateTaskDto } from './dto';
 import { OPEN_STATUSES, TaskAccess, TaskAccessService } from './task-access.service';
 
@@ -208,7 +208,7 @@ export class TasksService {
     const customFields = this.validateCustomFields(taskType.fields, dto.customFields);
     const items = parentTaskId ? [] : await this.resolveItems(dto.taskTypeId, dto.items);
     if (dto.customerId && !parentTaskId) {
-      if (!isProductionType(await this.settings.get('orders'), taskType)) throw badRequest('Chỉ công việc sản xuất mới chọn khách hàng', 'NOT_PRODUCTION');
+      if (!(await this.settings.productionTypeIds()).has(taskType.id)) throw badRequest('Chỉ công việc sản xuất mới chọn khách hàng', 'NOT_PRODUCTION');
       const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
       if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
     }
@@ -550,7 +550,7 @@ export class TasksService {
     }
     if (dto.customerId !== undefined && dto.customerId !== before.customerId && !before.parentTaskId) {
       if (dto.customerId) {
-        if (!isProductionType(await this.settings.get('orders'), before.taskType)) throw badRequest('Chỉ công việc sản xuất mới chọn khách hàng', 'NOT_PRODUCTION');
+        if (!(await this.settings.productionTypeIds()).has(before.taskTypeId)) throw badRequest('Chỉ công việc sản xuất mới chọn khách hàng', 'NOT_PRODUCTION');
         const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
         if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
         data.customerId = dto.customerId;

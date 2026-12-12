@@ -186,7 +186,7 @@ function GeneralTab() {
                 {(departments.data ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </Field>
-            <Field label="Loại công việc sản xuất" hint="Chỉ những loại này mới chọn khách hàng, hàng hóa khi giao việc. Bỏ trống: loại có tên Sản xuất" className="sm:col-span-2">
+            <Field label="Loại công việc sản xuất" hint="Những loại này được chọn khách hàng, hàng hóa khi giao việc. Ngoài ra tự nhận loại có tên chứa Sản xuất, loại đã gắn hàng hóa hoặc mẫu đơn của khách hàng" className="sm:col-span-2">
               <div className="grid gap-1.5 sm:grid-cols-3">
                 {(types.data ?? []).map((t: any) => (
                   <label key={t.id} className="flex items-center gap-2 text-sm">

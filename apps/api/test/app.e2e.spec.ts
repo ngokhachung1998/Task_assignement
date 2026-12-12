@@ -809,6 +809,13 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
 });
 
 describe('Khách hàng tối giản và danh mục hàng hóa theo loại công việc', () => {
+  it('loại có tên chứa "Sản xuất" là loại sản xuất', async () => {
+    const tt = await prisma.taskType.create({ data: { code: 'KD_SX', name: 'Kinh doanh/Sản xuất' } });
+    const types = await as('tp.kinhdoanh').get('/config/task-types');
+    expect(types.body.find((x: any) => x.id === tt.id).isProduction).toBe(true);
+    await prisma.taskType.delete({ where: { id: tt.id } });
+  });
+
   it('khách hàng chỉ bắt buộc tên; mã viết tắt tự tạo', async () => {
     const r = await as('admin').post('/customers', { name: 'Công ty Viễn thông Nam Á', representative: 'Nguyễn Văn B', address: 'Hà Nội', taxCode: '0101234567', email: 'ketoan@nama.vn' });
     expect(r.status).toBe(201);
@@ -833,6 +840,9 @@ describe('Khách hàng tối giản và danh mục hàng hóa theo loại công 
     expect(t.status).toBe(201);
     expect(t.body.items.map((i: any) => [i.name, i.quantity])).toEqual([['Cụm thu', 2], ['Anten 4G', 2], ['Tủ bảo vệ', 1]]);
     expect(t.body.items[0].model).toBe('VNA-1101');
+    // loại có cấu hình hàng hóa được coi là loại sản xuất (chọn được khách hàng)
+    const types = await as('tp.kinhdoanh').get('/config/task-types');
+    expect(types.body.find((x: any) => x.id === ids.CAN_BAO_CAO).isProduction).toBe(true);
     // phụ kiện thiếu hàng chính, hàng không thuộc loại công việc
     expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: tu.body.id, quantity: 1 }] }))).status).toBe(400);
     expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: other.body.id, quantity: 1 }] }))).status).toBe(400);
