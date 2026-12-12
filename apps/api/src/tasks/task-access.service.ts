@@ -36,6 +36,8 @@ export interface TaskCan {
   uploadAssignment: boolean;
   uploadExecution: boolean;
   uploadAcceptance: boolean;
+  /** Bổ sung hồ sơ dưới một tài liệu đã có (ví dụ khi được góp ý "thiếu hợp đồng") */
+  supplement: boolean;
 }
 
 export interface TaskAccess {
@@ -100,6 +102,7 @@ export class TaskAccessService {
       uploadAssignment: view && open && (isAssigner || editAny),
       uploadExecution: view && (s === 'IN_PROGRESS' || s === 'TODO') && worker,
       uploadAcceptance: view && ((s === 'IN_PROGRESS' && worker) || isApprover),
+      supplement: view && open && (isAssigner || editAny || worker),
     };
     return { task, isAssigner, isOwner, isCollaborator, isSupervisor, isApprover, isWatcher, manages, can };
   }

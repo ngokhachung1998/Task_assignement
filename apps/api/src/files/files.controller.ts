@@ -15,6 +15,8 @@ class UploadDto {
   @IsOptional() @IsString() @MaxLength(255) title?: string;
   @IsOptional() @IsUUID() documentId?: string;
   @IsOptional() @IsUUID() requirementId?: string;
+  /** Bổ sung hồ sơ nằm dưới tài liệu này */
+  @IsOptional() @IsUUID() parentId?: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
 }
 

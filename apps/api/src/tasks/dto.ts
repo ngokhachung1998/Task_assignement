@@ -90,6 +90,8 @@ export class SubmitDto {
 export class CommentDto {
   @IsString() @MinLength(1) @MaxLength(5000) content: string;
   @IsOptional() @IsUUID() parentId?: string;
+  /** Góp ý cho một tài liệu cụ thể trong công việc */
+  @IsOptional() @IsUUID() documentId?: string;
 }
 
 const toBool = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';

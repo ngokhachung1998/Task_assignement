@@ -381,6 +381,59 @@ describe('Dashboard, báo cáo, nhắc việc', () => {
   });
 });
 
+describe('Góp ý và bổ sung hồ sơ theo từng tài liệu', () => {
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF');
+  const up = (who: string, taskId: string) => request(http).post(`/api/v1/tasks/${taskId}/documents`).set('Authorization', `Bearer ${tokens[who]}`);
+  let taskId = '';
+  let docId = '';
+
+  it('góp ý vào một tài liệu: người tải tài liệu được thông báo, không lẫn vào trao đổi chung', async () => {
+    const t = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Thanh toán đặt cọc mua tủ' }));
+    taskId = t.body.id;
+    const d = await up('tp.kinhdoanh', taskId).field('category', 'ASSIGNMENT').attach('file', pdf, 'DNTT dat coc mua tu 184.pdf');
+    expect(d.status).toBe(201);
+    docId = d.body.documentId;
+    const c = await as('nv.nam').post(`/tasks/${taskId}/comments`, { content: 'Thiếu hợp đồng', documentId: docId });
+    expect(c.status).toBe(201);
+    expect(c.body.documentId).toBe(docId);
+    const reply = await as('tp.kinhdoanh').post(`/tasks/${taskId}/comments`, { content: 'Anh gửi bổ sung ngay', parentId: c.body.id });
+    expect(reply.body.documentId).toBe(docId);
+    const n = await prisma.notification.findFirst({ where: { recipientId: ids['tp.kinhdoanh'], taskId, title: { contains: 'góp ý tài liệu' } } });
+    expect(n?.body).toBe('Thiếu hợp đồng');
+    const list = (await as('nv.nam').get(`/tasks/${taskId}/comments`)).body;
+    expect(list.filter((x: any) => x.documentId === docId)).toHaveLength(2);
+    // tài liệu của công việc khác không nhận góp ý ở đây
+    const other = await as('tp.kinhdoanh').post('/tasks', baseTask());
+    expect((await as('nv.nam').post(`/tasks/${other.body.id}/comments`, { content: 'x', documentId: docId })).status).toBe(404);
+    // người không xem được công việc thì không góp ý được
+    expect((await as('nv.lan').post(`/tasks/${taskId}/comments`, { content: 'x', documentId: docId })).status).toBe(404);
+  });
+
+  it('bổ sung hồ sơ nằm dưới tài liệu gốc: người thực hiện được phép, người góp ý được thông báo', async () => {
+    const t = (await as('nv.nam').get(`/tasks/${taskId}`)).body;
+    expect(t.can.uploadAssignment).toBe(false);
+    expect(t.can.supplement).toBe(true);
+    // không có tài liệu gốc thì vẫn không được tải tài liệu giao việc
+    expect((await up('nv.nam', taskId).field('category', 'ASSIGNMENT').attach('file', pdf, 'x.pdf')).status).toBe(403);
+    const s = await up('nv.nam', taskId).field('category', 'EXECUTION').field('parentId', docId).attach('file', pdf, 'Hop dong mua tu.pdf');
+    expect(s.status).toBe(201);
+    // bổ sung của bổ sung vẫn gắn vào tài liệu gốc
+    const s2 = await up('tp.kinhdoanh', taskId).field('category', 'ASSIGNMENT').field('parentId', s.body.documentId).attach('file', pdf, 'Phu luc.pdf');
+    expect(s2.status).toBe(201);
+    const docs = (await as('nv.nam').get(`/tasks/${taskId}/documents`)).body;
+    const sup = docs.filter((d: any) => d.parentId === docId);
+    expect(sup.map((d: any) => d.title).sort()).toEqual(['Hop dong mua tu.pdf', 'Phu luc.pdf']);
+    expect(sup.every((d: any) => d.category === 'ASSIGNMENT')).toBe(true);
+    const n = await prisma.notification.findFirst({ where: { recipientId: ids['tp.kinhdoanh'], taskId, title: { contains: 'bổ sung hồ sơ' } } });
+    expect(n?.body).toBe('Hop dong mua tu.pdf');
+    // người ngoài công việc không bổ sung được
+    expect((await up('nv.lan', taskId).field('category', 'ASSIGNMENT').field('parentId', docId).attach('file', pdf, 'y.pdf')).status).toBe(404);
+    // xóa tài liệu gốc thì hồ sơ bổ sung cũng bị xóa
+    expect((await as('tp.kinhdoanh').del(`/documents/${docId}`)).status).toBe(200);
+    expect((await as('nv.nam').get(`/tasks/${taskId}/documents`)).body).toHaveLength(0);
+  });
+});
+
 describe('Người trực tuyến và logo đơn vị', () => {
   it('nhân viên không có quyền xem người trực tuyến, quản lý và quản trị viên thì có', async () => {
     expect((await as('nv.nam').get('/presence/online')).status).toBe(403);
