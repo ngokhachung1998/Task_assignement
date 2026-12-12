@@ -28,7 +28,7 @@ export const DEFAULT_SETTINGS: SettingsShape = {
   appearance: { primaryColor: '#1F3A5F', defaultPageSize: 20 },
   files: {
     maxSizeMb: 25,
-    allowedExtensions: ['doc', 'docx', 'pdf', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'zip', 'txt', 'csv'],
+    allowedExtensions: ['doc', 'docx', 'pdf', 'xls', 'xlsx', 'ppt', 'pptx', 'jpg', 'jpeg', 'png', 'zip', 'rar', '7z', 'txt', 'csv'],
   },
   reminders: { defaultOffsetsDays: [1, 3, 5], overdueHour: 8 },
   security: { maxFailedLogins: 5, lockMinutes: 15, sessionHours: 12, rememberDays: 30 },

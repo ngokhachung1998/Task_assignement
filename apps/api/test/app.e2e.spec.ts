@@ -210,6 +210,37 @@ describe('Giao việc và quy trình phê duyệt', () => {
     expect(exe.status).toBe(400);
   });
 
+  it('nhận tệp nén zip (kể cả zip chứa thư mục tài liệu Office), rar và 7z', async () => {
+    const zip = (entries: [string, string][]) => {
+      // Tạo tệp zip không nén tối giản: local header + central directory + end record
+      const locals: Buffer[] = [];
+      const centrals: Buffer[] = [];
+      let offset = 0;
+      for (const [name, data] of entries) {
+        const n = Buffer.from(name);
+        const d = Buffer.from(data);
+        const h = Buffer.alloc(30);
+        h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt32LE(d.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(n.length, 26);
+        locals.push(h, n, d);
+        const c = Buffer.alloc(46);
+        c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt32LE(d.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(offset, 42);
+        centrals.push(c, n);
+        offset += 30 + n.length + d.length;
+      }
+      const cd = Buffer.concat(centrals);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+      return Buffer.concat([...locals, cd, end]);
+    };
+    const up = (buf: Buffer, name: string) => request(http).post(`/api/v1/tasks/${taskId}/documents`).set('Authorization', `Bearer ${tokens['nv.nam']}`).field('category', 'EXECUTION').attach('file', buf, name);
+    expect((await up(zip([['Hop dong.docx', 'x'.repeat(50)], ['ghi chu.txt', 'abc']]), 'Hồ sơ.zip')).status).toBe(201);
+    expect((await up(zip([['[Content_Types].xml', '<x/>'], ['word/document.xml', '<w/>']]), 'ban-giai-nen.zip')).status).toBe(201);
+    expect((await up(Buffer.concat([Buffer.from('Rar!\x1a\x07\x00', 'latin1'), Buffer.alloc(64)]), 'ho-so.rar')).status).toBe(201);
+    expect((await up(Buffer.concat([Buffer.from([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]), Buffer.alloc(64)]), 'ho-so.7z')).status).toBe(201);
+    // vẫn chặn tệp không phải zip đổi đuôi thành .zip
+    expect((await up(Buffer.from('MZ fake exe content'), 'virus.zip')).status).toBe(400);
+  });
+
   it('người ngoài không tải được tài liệu của công việc', async () => {
     const docs = await as('nv.nam').get(`/tasks/${taskId}/documents`);
     const vid = docs.body[0].versions[0].id;

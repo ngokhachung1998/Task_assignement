@@ -1,3 +1,4 @@
+import { setBaseTitle } from './pwa';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { api } from './api';
@@ -19,7 +20,7 @@ export function useOrg() {
     }
     link.removeAttribute('type');
     link.href = logo;
-    document.title = `Giao việc · ${org.shortName || org.name}`;
+    setBaseTitle(`Giao việc · ${org.shortName || org.name}`);
   }, [org, logo]);
   return { org, logo };
 }

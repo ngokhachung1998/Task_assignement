@@ -1,0 +1,6 @@
+# HTTPS tự động (Let's Encrypt) cho tên miền đặt ở SITE_ADDRESS trong .env.
+# Chạy: docker compose --profile https up -d --build
+{$SITE_ADDRESS} {
+	encode zstd gzip
+	reverse_proxy web:80
+}
