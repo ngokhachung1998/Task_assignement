@@ -22,7 +22,8 @@ const SIGNATURES: Record<string, string[]> = {
   jpeg: ['jpg'],
   gif: ['gif'],
   webp: ['webp'],
-  zip: ['zip'],
+  // Tệp nén chứa thư mục tài liệu Office hoặc gói ODF/EPUB có thể bị nhận diện thành loại tương ứng; vẫn là tệp zip hợp lệ
+  zip: ['zip', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp', 'epub'],
   rar: ['rar'],
   '7z': ['7z'],
   docx: ['docx', 'zip'],

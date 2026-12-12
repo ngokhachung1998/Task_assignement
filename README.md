@@ -36,7 +36,26 @@ Mở `http://<máy-chủ>:8080`. Đăng nhập `admin` / `Admin@123` (hoặc m�
 
 Muốn có dữ liệu dùng thử, đặt `SEED_DEMO=true` trong `.env` trước lần chạy đầu tiên. Các tài khoản mẫu có mật khẩu `Demo@123`: `giamdoc`, `tp.hcns`, `tp.ketoan`, `tp.kinhdoanh`, `nv.hoa`, `nv.minh`, `nv.lan`, `nv.tuan`, `nv.nam`, `nv.linh`, `nv.duc`.
 
-Khi đặt sau HTTPS (khuyến nghị), đặt `COOKIE_SECURE=true` và `APP_URL=https://ten-mien-cua-ban`.
+### Bật HTTPS với tên miền (khuyến nghị)
+
+HTTPS giúp bảo vệ mật khẩu trên đường truyền và là điều kiện để trình duyệt cho **cài trang thành ứng dụng** và hiện số chưa đọc trên biểu tượng ứng dụng. Hệ thống có sẵn dịch vụ Caddy tự xin và gia hạn chứng chỉ Let's Encrypt.
+
+1. Tạo bản ghi DNS loại A cho tên miền (ví dụ `noibo.example.com`) trỏ về IP công khai của máy chủ, rồi kiểm tra: `dig +short noibo.example.com` phải ra đúng IP đó.
+2. Mở cổng 80 và 443 trên tường lửa và modem/router (chuyển tiếp về máy chủ). Với ufw: `sudo ufw allow 80,443/tcp`. Không chương trình nào khác được chiếm cổng 80, 443 (`sudo ss -ltnp | grep -E ':(80|443) '`).
+3. Sửa `.env`:
+   ```
+   SITE_ADDRESS=noibo.example.com
+   APP_URL=https://noibo.example.com
+   COOKIE_SECURE=true
+   WEB_PORT=127.0.0.1:8080
+   ```
+   (`WEB_PORT=127.0.0.1:8080` để chỉ truy cập qua HTTPS; bỏ dòng này nếu vẫn muốn vào bằng cổng 8080.)
+4. Chạy `docker compose --profile https up -d --build`. Xem chứng chỉ được cấp: `docker compose logs -f caddy` (thấy "certificate obtained successfully" là xong).
+5. Mở `https://noibo.example.com`. Từ nay luôn thêm `--profile https` khi chạy `docker compose up`.
+
+### Cài thành ứng dụng trên máy tính, điện thoại
+
+Khi mở trang qua HTTPS: trên Chrome/Edge bấm biểu tượng cài đặt ở thanh địa chỉ hoặc menu tài khoản > **Cài ứng dụng**; trên iPhone dùng Safari > Chia sẻ > Thêm vào MH chính. Ứng dụng đã cài hiện số thông báo và tin nhắn chưa đọc trên biểu tượng (Windows, macOS, Android có hỗ trợ) khi ứng dụng đang mở hoặc thu nhỏ. Số chưa đọc cũng hiện trên tiêu đề tab, ví dụ `(3) Hệ thống giao việc`.
 
 ## Chạy trên máy phát triển
 

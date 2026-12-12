@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, BarChart3, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
+  Bell, BarChart3, Download, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -9,6 +9,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fRelative } from '../lib/format';
 import { useOrg } from '../lib/org';
+import { canPromptInstall, isInstalledApp, isSecure, onInstallChange, promptInstall, setUnreadBadge } from '../lib/pwa';
 import { connectSocket, subscribe } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
@@ -29,6 +30,10 @@ export function Layout() {
 
   const chatUnread = useQuery({ queryKey: ['chat-unread'], queryFn: () => api.get<{ unread: number }>('/chat/unread'), refetchInterval: 60000 });
   const onChat = loc.pathname.startsWith('/chat');
+  // Số chưa đọc (thông báo + tin nhắn) trên biểu tượng ứng dụng đã cài và tiêu đề cửa sổ
+  const badge = (unread.data?.unread ?? 0) + (chatUnread.data?.unread ?? 0);
+  useEffect(() => setUnreadBadge(badge), [badge]);
+  useEffect(() => () => setUnreadBadge(0), []);
   useEffect(
     () =>
       subscribe('chat:message', (p: { roomId: string; message: { senderId: string | null }; senderName?: string }) => {
@@ -344,6 +349,10 @@ function NotificationBell({ unread }: { unread: number }) {
 function UserMenu({ name, userId, sub, onLogout }: { name: string; userId: string; sub?: string; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside(open, () => setOpen(false));
+  const toast = useToast();
+  const [installable, setInstallable] = useState(canPromptInstall());
+  useEffect(() => onInstallChange(() => setInstallable(canPromptInstall())), []);
+  const showInstall = !isInstalledApp() && (installable || !isSecure());
   return (
     <div ref={ref} className="relative">
       <button className="flex min-h-11 items-center gap-2 rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-ink-50 cursor-pointer" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-label="Tài khoản">
@@ -356,6 +365,18 @@ function UserMenu({ name, userId, sub, onLogout }: { name: string; userId: strin
       {open && (
         <div className="pop-in absolute right-0 mt-2 w-56 card py-1 shadow-xl">
           <MenuLink to="/profile" icon={<User className="size-4" />} onClick={() => setOpen(false)}>Tài khoản của tôi</MenuLink>
+          {showInstall && (
+            <button
+              className="flex w-full items-center gap-2 px-4 py-2.5 text-sm hover:bg-ink-50 cursor-pointer"
+              onClick={async () => {
+                setOpen(false);
+                if (!isSecure()) return toast('Trang đang mở qua http nên trình duyệt không cho cài ứng dụng. Nhờ quản trị bật HTTPS (xem hướng dẫn trong README).', 'err');
+                await promptInstall();
+              }}
+            >
+              <Download className="size-4" /> Cài ứng dụng
+            </button>
+          )}
           <button className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-seal hover:bg-seal-50 cursor-pointer" onClick={onLogout}>
             <LogOut className="size-4" /> Đăng xuất
           </button>

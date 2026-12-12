@@ -7,6 +7,7 @@ import { Spinner, ToastProvider } from './components/ui';
 import './index.css';
 import { ApiError } from './lib/api';
 import { AuthProvider, useAuth } from './lib/auth';
+import { registerServiceWorker } from './lib/pwa';
 import { ForcedPasswordPage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from './pages/AuthPages';
 import { ChatPage } from './pages/ChatPage';
 import { CalendarPage } from './pages/CalendarPage';
@@ -54,6 +55,8 @@ function NotFound() {
     </div>
   );
 }
+
+registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
