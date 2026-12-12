@@ -19,6 +19,7 @@ import { FilesService } from './files/files.service';
 import { NotificationsController } from './notifications/notifications.controller';
 import { NotificationsGateway } from './notifications/notifications.gateway';
 import { PresenceController } from './notifications/presence.controller';
+import { AvatarController } from './users/avatar.controller';
 import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { NotificationsService } from './notifications/notifications.service';
@@ -50,7 +51,7 @@ import { UsersController } from './users/users.controller';
   ],
   controllers: [
     AuthController, MeController, UsersController, OrgController, RolesController, SettingsController, TaskConfigController,
-    TasksController, FilesController, NotificationsController, PresenceController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
+    TasksController, FilesController, NotificationsController, PresenceController, AvatarController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
   ],
   providers: [
     UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, RemindersService,

@@ -406,6 +406,25 @@ describe('Người trực tuyến và logo đơn vị', () => {
     const info = await request(http).get('/api/v1/settings/public');
     expect(info.body.org.taxCode).toBe('0109369980');
   });
+
+  it('ảnh đại diện: tự đổi của mình, không đổi được của người khác (trừ người quản lý tài khoản), chỉ nhận ảnh thật', async () => {
+    const up = (who: string, id: string) => request(http).post(`/api/v1/avatars/${id}`).set('Authorization', `Bearer ${tokens[who]}`);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    expect((await up('nv.nam', 'me').attach('file', Buffer.from('<svg onload=alert(1)>'), 'a.png')).status).toBe(400);
+    const mine = await up('nv.nam', 'me').attach('file', png, 'a.png');
+    expect(mine.status).toBe(201);
+    expect(mine.body.userId).toBe(ids['nv.nam']);
+    expect((await up('nv.nam', ids['nv.linh']).attach('file', png, 'a.png')).status).toBe(403);
+    expect((await up('admin', ids['nv.linh']).attach('file', png, 'a.png')).status).toBe(201);
+    const list = await as('nv.lan').get('/avatars');
+    expect(list.body[ids['nv.nam']]).toBe(mine.body.version);
+    const img = await request(http).get(`/api/v1/avatars/${ids['nv.nam']}`);
+    expect(img.status).toBe(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    expect((await as('nv.nam').del('/avatars/me')).status).toBe(200);
+    expect((await request(http).get(`/api/v1/avatars/${ids['nv.nam']}`)).status).toBe(404);
+    expect((await request(http).get('/api/v1/avatars/..%2F..%2Fetc')).status).toBe(404);
+  });
 });
 
 describe('Tin nhắn mã hóa đầu-cuối', () => {

@@ -56,6 +56,11 @@ export class NotificationsGateway implements OnGatewayConnection, OnGatewayDisco
     this.server?.in(`user:${userId}`).disconnectSockets(true);
   }
 
+  /** Gửi tới mọi người đang kết nối (chỉ dữ liệu không nhạy cảm) */
+  broadcast(event: string, data: unknown) {
+    this.server?.emit(event, data);
+  }
+
   emitToUser(userId: string, event: string, data: unknown) {
     this.server?.to(`user:${userId}`).emit(event, data);
   }

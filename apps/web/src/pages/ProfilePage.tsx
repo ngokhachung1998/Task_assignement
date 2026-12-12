@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Monitor, X } from 'lucide-react';
 import { FormEvent, useEffect, useState } from 'react';
-import { Avatar, ErrorBox, Field, PageHeader, Spinner, Tabs, useToast } from '../components/ui';
+import { AvatarEditor } from '../components/AvatarEditor';
+import { ErrorBox, Field, PageHeader, Spinner, Tabs, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fDateTime } from '../lib/format';
@@ -16,14 +17,13 @@ export function ProfilePage() {
   return (
     <div>
       <PageHeader title="Tài khoản của tôi" />
-      <div className="card mb-4 flex items-center gap-4 p-4">
-        <Avatar name={me.fullName} />
-        <div>
+      <div className="card mb-4 p-4">
+        <AvatarEditor userId={me.id} name={me.fullName} self>
           <div className="font-semibold text-ink">{me.fullName}</div>
           <div className="text-sm text-muted">
             {[me.position?.name, me.department?.name].filter(Boolean).join(', ') || 'Chưa gán phòng ban'} · {me.roles.map((r) => r.name).join(', ')}
           </div>
-        </div>
+        </AvatarEditor>
       </div>
       <Tabs
         tabs={[

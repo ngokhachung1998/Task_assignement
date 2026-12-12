@@ -19,6 +19,7 @@
 - Báo cáo tiến độ 0 đến 100% có lịch sử, trao đổi và trả lời bình luận, ghi chú nội bộ chỉ người giao thấy.
 - Thông báo trong ứng dụng theo thời gian thực và qua email; nhắc trước hạn 1, 3, 5 ngày hoặc tùy chọn, nhắc quá hạn hằng ngày.
 - Dashboard theo vai trò, lịch công việc, sơ đồ tổ chức, khối lượng công việc, báo cáo lọc nhiều chiều và xuất Excel, PDF.
+- Ảnh đại diện: mỗi người tự đổi ảnh tại Tài khoản của tôi (người quản lý tài khoản đổi được cho nhân viên). Ảnh được cắt vuông 256px trên trình duyệt, lưu trong thư mục `storage/avatars` và hiện ở mọi nơi có tên người.
 - Nhật ký hệ thống chỉ ghi thêm (cơ sở dữ liệu chặn sửa, xóa), sao lưu tự động hằng đêm và script khôi phục.
 
 ## Chạy bằng Docker (khuyến nghị cho máy chủ)

@@ -142,6 +142,7 @@ model User {
   lastLoginAt      DateTime?        @map("last_login_at") @db.Timestamptz
   lastSeenAt       DateTime?        @map("last_seen_at") @db.Timestamptz
   mustChangePassword Boolean        @default(false) @map("must_change_password")
+  avatarVersion    Int?             @map("avatar_version")
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
