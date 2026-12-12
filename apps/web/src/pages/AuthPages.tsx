@@ -6,6 +6,7 @@ import { ErrorBox, Field } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { useOrg } from '../lib/org';
+import { rewrapOnPasswordChange } from '../lib/chatCrypto';
 
 function usePublic() {
   return useQuery({ queryKey: ['public-settings'], queryFn: () => api.get('/settings/public'), staleTime: 300000 });
@@ -205,6 +206,7 @@ export function ChangePasswordForm({ onDone, forced }: { onDone?: () => void; fo
     if (p1 !== p2) return setErr(new Error('Mật khẩu nhập lại không khớp'));
     try {
       await api.post('/auth/change-password', { currentPassword: cur, newPassword: p1 });
+      await rewrapOnPasswordChange(cur, p1).catch(() => undefined);
       setOk(true);
       setCur('');
       setP1('');

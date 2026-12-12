@@ -28,6 +28,10 @@ class ResetDto {
 
 const RT_COOKIE = 'tms_rt';
 
+class VerifyPasswordDto {
+  @IsString() @MaxLength(200) password: string;
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(private auth: AuthService, private prisma: PrismaService) {}
@@ -84,6 +88,14 @@ export class AuthController {
   async changePassword(@Body() dto: ChangePasswordDto, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
     await this.auth.changePassword(u.id, dto.currentPassword, dto.newPassword, u.sessionId, meta);
     return { ok: true };
+  }
+
+  /** Xác nhận mật khẩu hiện tại (dùng để mở khóa tin nhắn mã hóa trên máy mới) */
+  @Throttle({ default: { limit: () => Number(process.env.LOGIN_RATE_LIMIT ?? 10), ttl: 60_000 } })
+  @Post('verify-password')
+  @HttpCode(200)
+  async verify(@Body() dto: VerifyPasswordDto, @CurrentUser() u: AuthUser) {
+    return { ok: await this.auth.checkPassword(u.id, dto.password) };
   }
 
   @Public()

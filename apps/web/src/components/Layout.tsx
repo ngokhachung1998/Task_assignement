@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, BarChart3, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
+  Bell, BarChart3, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fRelative } from '../lib/format';
 import { useOrg } from '../lib/org';
-import { connectSocket } from '../lib/socket';
+import { connectSocket, subscribe } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
 
@@ -26,6 +26,18 @@ export function Layout() {
 
   const unread = useQuery({ queryKey: ['unread'], queryFn: () => api.get<{ unread: number }>('/notifications/unread-count'), refetchInterval: 60000 });
   const approvals = useQuery({ queryKey: ['approval-count'], queryFn: () => api.get('/tasks', { view: 'approval', pageSize: 1 }), refetchInterval: 60000 });
+
+  const chatUnread = useQuery({ queryKey: ['chat-unread'], queryFn: () => api.get<{ unread: number }>('/chat/unread'), refetchInterval: 60000 });
+  const onChat = loc.pathname.startsWith('/chat');
+  useEffect(
+    () =>
+      subscribe('chat:message', (p: { roomId: string; message: { senderId: string | null }; senderName?: string }) => {
+        qc.invalidateQueries({ queryKey: ['chat-unread'] });
+        qc.invalidateQueries({ queryKey: ['chat-rooms'] });
+        if (!onChat && p.message?.senderId && p.message.senderId !== me?.id) toast(`Tin nhắn mới từ ${p.senderName ?? 'đồng nghiệp'}`);
+      }),
+    [qc, toast, onChat, me?.id],
+  );
 
   useEffect(() => setDrawer(false), [loc.pathname]);
   useEffect(() => {
@@ -52,6 +64,7 @@ export function Layout() {
   const items: NavItem[] = [
     { to: '/', group: 'Tổng quan', label: 'Dashboard', icon: LayoutDashboard, show: true },
     { to: '/notifications', group: 'Tổng quan', label: 'Thông báo', icon: Bell, show: true, badge: unread.data?.unread },
+    { to: '/chat', group: 'Tổng quan', label: 'Tin nhắn', icon: MessageCircle, show: true, badge: chatUnread.data?.unread },
     { to: '/tasks/my', group: 'Công việc', label: 'Công việc của tôi', icon: CheckSquare, show: true },
     { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
     { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
@@ -121,7 +134,7 @@ export function Layout() {
     { to: '/', label: 'Tổng quan', icon: LayoutDashboard },
     { to: '/tasks/my', label: 'Việc của tôi', icon: ClipboardList },
     { to: '/tasks/approval', label: 'Chờ duyệt', icon: Stamp, badge: approvals.data?.total },
-    { to: '/notifications', label: 'Thông báo', icon: Bell, badge: unread.data?.unread },
+    { to: '/chat', label: 'Tin nhắn', icon: MessageCircle, badge: chatUnread.data?.unread },
   ];
 
   return (

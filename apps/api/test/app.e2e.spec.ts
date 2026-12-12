@@ -407,3 +407,71 @@ describe('Người trực tuyến và logo đơn vị', () => {
     expect(info.body.org.taxCode).toBe('0109369980');
   });
 });
+
+describe('Tin nhắn mã hóa đầu-cuối', () => {
+  const fakeKey = (keyId: string) => ({ keyId, publicKey: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, wrappedPrivateKey: 'wrapped', salt: 'salt', iv: 'iv' });
+  const wrap = (userId: string, keyId: string) => ({ userId, keyId, wrappedKey: 'bản-mã-khóa', iv: 'iv', ephemeralPublicKey: { kty: 'EC' } });
+  const K = { nam: '11111111-1111-4111-8111-111111111111', linh: '22222222-2222-4222-8222-222222222222', kd: '33333333-3333-4333-8333-333333333333' };
+  let direct = '';
+  let group = '';
+
+  it('trò chuyện riêng: tạo một lần, máy chủ chỉ lưu bản mã, người ngoài kể cả quản trị viên không xem được', async () => {
+    expect((await as('nv.nam').put('/chat/keys/me', fakeKey(K.nam))).status).toBe(200);
+    expect((await as('nv.linh').put('/chat/keys/me', fakeKey(K.linh))).status).toBe(200);
+    // thiếu khóa cho người nhận -> từ chối
+    const bad = await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.linh']], keys: [wrap(ids['nv.nam'], K.nam)] });
+    expect(bad.status).toBe(409);
+    const r = await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.linh']], keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)] });
+    expect(r.status).toBe(201);
+    direct = r.body.id;
+    const again = await as('nv.linh').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.nam']], keys: [] });
+    expect(again.body).toEqual({ id: direct, existed: true });
+    const m = await as('nv.nam').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'abc', ciphertext: 'BAN_MA_KHONG_DOC_DUOC' });
+    expect(m.status).toBe(201);
+    const row = await prisma.chatMessage.findUniqueOrThrow({ where: { id: m.body.id } });
+    expect(row.ciphertext).toBe('BAN_MA_KHONG_DOC_DUOC');
+    expect((await as('nv.linh').get(`/chat/rooms/${direct}/messages`)).body).toHaveLength(1);
+    expect((await as('nv.linh').get('/chat/unread')).body.unread).toBe(1);
+    for (const who of ['admin', 'tp.kinhdoanh']) {
+      expect((await as(who).get(`/chat/rooms/${direct}`)).status).toBe(404);
+      expect((await as(who).get(`/chat/rooms/${direct}/messages`)).status).toBe(404);
+      expect((await as(who).get('/chat/rooms')).body.some((x: any) => x.id === direct)).toBe(false);
+    }
+    expect((await as('nv.linh').post(`/chat/rooms/${direct}/messages/${m.body.id}/recall`)).status).toBe(403);
+    expect((await as('nv.nam').post(`/chat/rooms/${direct}/messages/${m.body.id}/recall`)).status).toBe(200);
+    expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: m.body.id } })).ciphertext).toBeNull();
+  });
+
+  it('nhóm: chia sẻ lại khóa cho thành viên mới có khóa, mời ra thì bắt buộc đổi khóa', async () => {
+    const g = await as('nv.nam').post('/chat/rooms', {
+      type: 'GROUP', name: 'Nhóm kinh doanh', memberIds: [ids['nv.linh'], ids['tp.kinhdoanh']], keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)],
+    });
+    expect(g.status).toBe(201);
+    group = g.body.id;
+    expect((await as('tp.kinhdoanh').put('/chat/keys/me', fakeKey(K.kd))).status).toBe(200);
+    const req = await as('nv.linh').get(`/chat/rooms/${group}/key-requests`);
+    expect(req.body).toEqual([expect.objectContaining({ userId: ids['tp.kinhdoanh'], version: 1 })]);
+    const share = await as('nv.linh').post(`/chat/rooms/${group}/keys`, { keys: [{ ...wrap(ids['tp.kinhdoanh'], K.kd), version: 1 }] });
+    expect(share.body.saved).toBe(1);
+    expect((await as('nv.linh').get(`/chat/rooms/${group}/key-requests`)).body).toHaveLength(0);
+
+    expect((await as('nv.linh').del(`/chat/rooms/${group}/members/${ids['tp.kinhdoanh']}`)).status).toBe(403);
+    expect((await as('nv.nam').del(`/chat/rooms/${group}/members/${ids['tp.kinhdoanh']}`)).status).toBe(200);
+    const blocked = await as('nv.nam').post(`/chat/rooms/${group}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'x' });
+    expect(blocked.status).toBe(409);
+    const rot = await as('nv.linh').post(`/chat/rooms/${group}/rotate`, { version: 2, keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)] });
+    expect(rot.status).toBe(200);
+    expect((await as('nv.nam').post(`/chat/rooms/${group}/messages`, { keyVersion: 2, iv: 'a', ciphertext: 'x' })).status).toBe(201);
+    expect((await as('tp.kinhdoanh').get(`/chat/rooms/${group}/messages`)).status).toBe(404);
+    // đổi cặp khóa (quên mật khẩu): khóa phòng cũ bị xóa, chờ thành viên khác chia sẻ lại
+    await as('nv.linh').put('/chat/keys/me', fakeKey('44444444-4444-4444-8444-444444444444'));
+    const need = await as('nv.nam').get(`/chat/rooms/${group}/key-requests`);
+    expect(need.body.filter((x: any) => x.userId === ids['nv.linh']).map((x: any) => x.version).sort()).toEqual([1, 2]);
+  });
+
+  it('nhật ký hệ thống không chứa nội dung tin nhắn', async () => {
+    const logs = await prisma.auditLog.findMany({ where: { entityType: 'chat_room' } });
+    expect(logs.length).toBeGreaterThan(0);
+    expect(JSON.stringify(logs.map(({ id, ...l }) => l))).not.toContain('BAN_MA');
+  });
+});

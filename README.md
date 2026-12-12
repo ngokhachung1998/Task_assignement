@@ -66,6 +66,16 @@ Kiểm thử tích hợp API (tạo cơ sở dữ liệu `tms_test` riêng, 33 k
 cd apps/api && npm run test:e2e
 ```
 
+## Tin nhắn (mã hóa đầu-cuối)
+
+Mục **Tin nhắn** cho phép nhắn riêng 1-1 và tạo nhóm chat (thêm/mời ra thành viên, đổi tên nhóm, thu hồi tin trong 24 giờ, báo chưa đọc, nhận tin tức thời).
+
+- Nội dung được mã hóa ngay trên trình duyệt (ECDH P-256 + AES-256-GCM). Máy chủ, cơ sở dữ liệu và bản sao lưu chỉ chứa dữ liệu đã mã hóa; không có API hay màn hình nào cho quản trị xem nội dung, phòng chat trả 404 với người không phải thành viên. Nhật ký hệ thống chỉ ghi việc tạo phòng, không ghi nội dung.
+- Khóa riêng của mỗi người được bọc bằng mật khẩu đăng nhập (PBKDF2), nên đăng nhập ở máy khác vẫn đọc được tin cũ. Đổi mật khẩu sẽ tự bọc lại khóa.
+- Khi quản trị đặt lại mật khẩu cho ai đó, người đó nhận khóa mới; tin cũ chỉ đọc lại được khi một thành viên khác trong phòng mở ứng dụng (khóa phòng được chia sẻ lại tự động).
+- Khi có người rời hoặc bị mời ra khỏi nhóm, khóa nhóm được đổi để người đó không đọc được tin mới.
+- Giới hạn: người kiểm soát mã nguồn máy chủ vẫn có thể sửa ứng dụng để lấy mật khẩu hoặc khóa; mã hóa này chặn việc đọc qua giao diện quản trị, cơ sở dữ liệu và bản sao lưu. Phiên bản này chỉ hỗ trợ văn bản.
+
 ## Sao lưu và khôi phục
 
 - Hệ thống tự sao lưu lúc 2 giờ sáng (giờ Việt Nam), giữ 14 ngày. Quản trị viên có thể bấm "Sao lưu ngay" trong Cấu hình hệ thống.
