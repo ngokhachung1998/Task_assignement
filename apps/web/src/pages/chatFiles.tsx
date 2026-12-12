@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { Download, File as FileIcon, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
-import { decryptBytes, encryptBytes, type FileMeta } from '../lib/chatCrypto';
+import type { FileMeta } from '../lib/chat';
 import { fSize as fileSize } from '../lib/format';
 
 /** Loại ảnh hiển thị trực tiếp trong khung chat (SVG được coi là tệp thường để an toàn) */
@@ -38,31 +38,30 @@ async function prepareImage(file: File): Promise<{ bytes: Uint8Array; type: stri
   }
 }
 
-/** Mã hóa rồi tải tệp lên; trả về thông tin tệp để đưa vào nội dung tin nhắn đã mã hóa */
-export async function uploadEncrypted(roomId: string, file: File): Promise<FileMeta> {
+/** Tải tệp lên; trả về thông tin tệp để gửi kèm tin nhắn */
+export async function uploadFile(roomId: string, file: File): Promise<FileMeta> {
   const p = await prepareImage(file);
-  const enc = encryptBytes(p.bytes);
   const fd = new FormData();
-  fd.append('file', new Blob([enc.data as BlobPart], { type: 'application/octet-stream' }), 'blob');
-  const r = await api.upload<{ id: string }>(`/chat/rooms/${roomId}/attachments`, fd);
-  return { id: r.id, name: p.name.slice(0, 200) || 'tep', type: p.type || 'application/octet-stream', size: p.bytes.length, key: enc.key, iv: enc.iv, w: p.w, h: p.h };
+  fd.append('file', new Blob([p.bytes as BlobPart], { type: p.type || 'application/octet-stream' }), p.name || 'tep');
+  const r = await api.upload<{ id: string; size: number }>(`/chat/rooms/${roomId}/attachments`, fd);
+  return { id: r.id, name: p.name.slice(0, 200) || 'tep', type: (p.type || 'application/octet-stream').slice(0, 100), size: r.size, w: p.w, h: p.h };
 }
 
-// Bộ nhớ đệm tệp đã giải mã trong phiên làm việc
+// Bộ nhớ đệm tệp đã tải trong phiên làm việc
 const cache = new Map<string, Promise<Blob>>();
-export function fetchDecrypted(roomId: string, f: FileMeta): Promise<Blob> {
+export function fetchFile(roomId: string, f: FileMeta): Promise<Blob> {
   let p = cache.get(f.id);
   if (!p) {
     p = api
       .blob(`/chat/rooms/${roomId}/attachments/${f.id}`)
-      .then(async (b) => new Blob([decryptBytes(f.key, f.iv, new Uint8Array(await b.arrayBuffer())) as BlobPart], { type: isPreviewable(f) ? f.type : 'application/octet-stream' }));
+      .then((b) => new Blob([b], { type: isPreviewable(f) ? f.type : 'application/octet-stream' }));
     p.catch(() => cache.delete(f.id));
     cache.set(f.id, p);
   }
   return p;
 }
-export async function saveDecrypted(roomId: string, f: FileMeta) {
-  const blob = await fetchDecrypted(roomId, f);
+export async function saveFile(roomId: string, f: FileMeta) {
+  const blob = await fetchFile(roomId, f);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = f.name;
@@ -93,7 +92,7 @@ function useBlobUrl(roomId: string, f: FileMeta) {
   useEffect(() => {
     let u: string | null = null;
     let alive = true;
-    fetchDecrypted(roomId, f).then(
+    fetchFile(roomId, f).then(
       (b) => {
         if (!alive) return;
         u = URL.createObjectURL(b);
@@ -132,7 +131,7 @@ function FileAttachment({ roomId, f, mine }: { roomId: string; f: FileMeta; mine
         setBusy(true);
         setErr(false);
         try {
-          await saveDecrypted(roomId, f);
+          await saveFile(roomId, f);
         } catch {
           setErr(true);
         } finally {
@@ -178,7 +177,7 @@ function Lightbox({ url, f, roomId, onClose }: { url: string; f: FileMeta; roomI
     <div className="fixed inset-0 z-50 flex flex-col bg-lead/90" role="dialog" aria-modal="true" aria-label={f.name} onClick={onClose}>
       <div className="flex items-center gap-2 p-3 text-white" onClick={(e) => e.stopPropagation()}>
         <span className="min-w-0 flex-1 truncate text-sm">{f.name}</span>
-        <button className="btn-ghost min-h-10 px-3 text-white hover:bg-white/10" onClick={() => saveDecrypted(roomId, f)}><Download className="size-4" /> Tải xuống</button>
+        <button className="btn-ghost min-h-10 px-3 text-white hover:bg-white/10" onClick={() => saveFile(roomId, f)}><Download className="size-4" /> Tải xuống</button>
         <button className="btn-ghost min-h-10 px-2.5 text-white hover:bg-white/10" onClick={onClose} aria-label="Đóng"><X className="size-5" /></button>
       </div>
       <div className="grid min-h-0 flex-1 place-items-center p-4">

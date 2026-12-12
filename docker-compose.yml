@@ -35,6 +35,7 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       SEED_DEMO: ${SEED_DEMO:-false}
       CHAT_MAX_FILE_MB: ${CHAT_MAX_FILE_MB:-25}
+      CHAT_ENCRYPTION_KEY: ${CHAT_ENCRYPTION_KEY:-}
     volumes:
       - storage:/data/storage
       - backups:/data/backups

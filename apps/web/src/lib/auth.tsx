@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { api, refreshToken, setAccessToken, setUnauthorizedHandler } from './api';
-import { clearLocalKeys, loadKey, unlockAfterLogin } from './chatCrypto';
+import { clearLegacyChatKeys } from './chat';
 import type { Me } from './types';
 
 interface AuthCtx {
@@ -32,8 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     (async () => {
       if (await refreshToken()) {
-        const m = await reload().catch(() => setMe(null));
-        if (m) loadKey(m.id).catch(() => undefined);
+        await reload().catch(() => setMe(null));
       }
       setLoading(false);
     })();
@@ -42,16 +41,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = async (username: string, password: string, rememberMe: boolean) => {
     const r = await api.post<{ accessToken: string }>('/auth/login', { username, password, rememberMe });
     setAccessToken(r.accessToken);
-    const m = await reload();
-    // Mở khóa tin nhắn mã hóa bằng mật khẩu vừa nhập (mật khẩu không rời khỏi trình duyệt)
-    unlockAfterLogin(m.id, password).catch(() => undefined);
+    await reload();
+    clearLegacyChatKeys();
   };
   const logout = async () => {
     await api.post('/auth/logout').catch(() => undefined);
     setAccessToken(null);
     setMe(null);
     qc.clear();
-    await clearLocalKeys();
+    clearLegacyChatKeys();
   };
   const can = (...perms: string[]) => !!me && perms.some((p) => me.permissions.includes(p));
   return <Ctx.Provider value={{ me, loading, login, logout, reload, can }}>{children}</Ctx.Provider>;

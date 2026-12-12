@@ -1,35 +1,16 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { createReadStream } from 'fs';
 import { memoryStorage } from 'multer';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, ReqMeta, RequestMeta } from '../common/decorators';
-import { badRequest } from '../common/errors';
-import { AddMembersDto, CreateRoomDto, MessagesQuery, MyKeyDto, RenameRoomDto, RotateDto, SendMessageDto, ShareKeysDto } from './chat.dto';
+import { AddMembersDto, CreateRoomDto, MessagesQuery, RenameRoomDto, SendMessageDto } from './chat.dto';
 import { ChatService, chatMaxFileBytes } from './chat.service';
 
 /** Tin nhắn nội bộ. Không có endpoint quản trị: không ai xem được phòng mình không tham gia. */
 @Controller('chat')
 export class ChatController {
   constructor(private chat: ChatService) {}
-
-  @Get('keys/me')
-  myKey(@CurrentUser() u: AuthUser) {
-    return this.chat.myKey(u).then((k) => k ?? { keyId: null });
-  }
-
-  @Put('keys/me')
-  saveMyKey(@Body() dto: MyKeyDto, @CurrentUser() u: AuthUser) {
-    return this.chat.saveMyKey(u, dto);
-  }
-
-  @Get('public-keys')
-  publicKeys(@Query('userIds') ids?: string) {
-    const list = (ids ?? '').split(',').filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 300);
-    if (!list.length) throw badRequest('Thiếu danh sách người dùng');
-    return this.chat.publicKeys(list);
-  }
 
   @Get('unread')
   unread(@CurrentUser() u: AuthUser) {
@@ -62,22 +43,21 @@ export class ChatController {
     return { maxFileBytes: chatMaxFileBytes(), maxFilesPerMessage: 10 };
   }
 
-  /** Tải lên tệp đã mã hóa (máy chủ chỉ nhận dữ liệu đã mã hóa, không biết tên hay loại tệp) */
+  /** Tải lên tệp đính kèm; máy chủ mã hóa trước khi lưu xuống đĩa */
   @Post('rooms/:id/attachments')
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: chatMaxFileBytes() + 64, files: 1 } }))
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: chatMaxFileBytes(), files: 1 } }))
   upload(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File, @CurrentUser() u: AuthUser) {
     return this.chat.uploadAttachment(u, id, file);
   }
 
   @Get('rooms/:id/attachments/:aid')
   async download(@Param('id', ParseUUIDPipe) id: string, @Param('aid', ParseUUIDPipe) aid: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
-    const file = await this.chat.attachmentFile(u, id, aid);
+    const data = await this.chat.attachmentFile(u, id, aid);
+    // Luôn trả dạng nhị phân để trình duyệt không tự chạy nội dung; giao diện tự gắn loại tệp khi hiển thị
     res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Cache-Control', 'private, max-age=86400');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    const stream = createReadStream(file);
-    stream.on('error', () => res.status(404).end());
-    stream.pipe(res);
+    res.end(data);
   }
 
   @Get('rooms/:id/messages')
@@ -110,22 +90,5 @@ export class ChatController {
   @Delete('rooms/:id/members/:userId')
   removeMember(@Param('id', ParseUUIDPipe) id: string, @Param('userId', ParseUUIDPipe) userId: string, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
     return this.chat.removeMember(u, id, userId, meta);
-  }
-
-  @Post('rooms/:id/rotate')
-  @HttpCode(200)
-  rotate(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RotateDto, @CurrentUser() u: AuthUser) {
-    return this.chat.rotate(u, id, dto);
-  }
-
-  @Get('rooms/:id/key-requests')
-  keyRequests(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser) {
-    return this.chat.keyRequests(u, id);
-  }
-
-  @Post('rooms/:id/keys')
-  @HttpCode(200)
-  shareKeys(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ShareKeysDto, @CurrentUser() u: AuthUser) {
-    return this.chat.shareKeys(u, id, dto);
   }
 }
