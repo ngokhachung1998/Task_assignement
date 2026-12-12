@@ -74,9 +74,10 @@ Mục **Tin nhắn** cho phép nhắn riêng 1-1 và tạo nhóm chat (thêm/m�
 - Nội dung được mã hóa ngay trên trình duyệt (ECDH P-256 + AES-256-GCM). Máy chủ, cơ sở dữ liệu và bản sao lưu chỉ chứa dữ liệu đã mã hóa; không có API hay màn hình nào cho quản trị xem nội dung, phòng chat trả 404 với người không phải thành viên. Nhật ký hệ thống chỉ ghi việc tạo phòng, không ghi nội dung.
 - Khóa riêng của mỗi người được bọc bằng mật khẩu đăng nhập (PBKDF2), nên đăng nhập ở máy khác vẫn đọc được tin cũ. Đổi mật khẩu sẽ tự bọc lại khóa.
 - Khi quản trị đặt lại mật khẩu cho ai đó, người đó nhận khóa mới; tin cũ chỉ đọc lại được khi một thành viên khác trong phòng mở ứng dụng (khóa phòng được chia sẻ lại tự động).
+- Gửi ảnh và tệp: bấm biểu tượng kẹp giấy, kéo thả hoặc dán ảnh vào ô soạn tin (tối đa 10 tệp, mỗi tệp 25 MB, đổi bằng `CHAT_MAX_FILE_MB`). Mỗi tệp được mã hóa bằng khóa riêng trước khi tải lên; máy chủ chỉ lưu dữ liệu đã mã hóa trong `storage/chat`, không biết tên hay loại tệp. Ảnh lớn được thu nhỏ còn cạnh dài 2048px. Thu hồi tin nhắn thì tệp bị xóa khỏi máy chủ.
 - Khi có người rời hoặc bị mời ra khỏi nhóm, khóa nhóm được đổi để người đó không đọc được tin mới.
 - Chạy được cả khi mở trang qua http, nhưng nên bật HTTPS để mật khẩu đăng nhập và mã ứng dụng không bị đọc hoặc sửa trên đường truyền.
-- Giới hạn: người kiểm soát mã nguồn máy chủ vẫn có thể sửa ứng dụng để lấy mật khẩu hoặc khóa; mã hóa này chặn việc đọc qua giao diện quản trị, cơ sở dữ liệu và bản sao lưu. Phiên bản này chỉ hỗ trợ văn bản.
+- Giới hạn: người kiểm soát mã nguồn máy chủ vẫn có thể sửa ứng dụng để lấy mật khẩu hoặc khóa; mã hóa này chặn việc đọc qua giao diện quản trị, cơ sở dữ liệu và bản sao lưu. 
 
 ## Sao lưu và khôi phục
 

@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { promises as fsp } from 'fs';
+import * as path from 'path';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { RequestMeta } from '../common/decorators';
@@ -10,6 +12,9 @@ import { AddMembersDto, CreateRoomDto, MessagesQuery, MyKeyDto, RotateDto, SendM
 
 const userBrief = { id: true, fullName: true, department: { select: { name: true } }, position: { select: { name: true } } } satisfies Prisma.UserSelect;
 const RECALL_HOURS = 24;
+/** Dung lượng tối đa mỗi tệp đính kèm (MB), đặt qua biến môi trường CHAT_MAX_FILE_MB */
+export const chatMaxFileBytes = () => Math.max(1, Number(process.env.CHAT_MAX_FILE_MB ?? 25)) * 1024 * 1024;
+const ORPHAN_HOURS = 24;
 
 /**
  * Tin nhắn nội bộ mã hóa đầu-cuối.
@@ -19,6 +24,43 @@ const RECALL_HOURS = 24;
 @Injectable()
 export class ChatService {
   constructor(private prisma: PrismaService, private audit: AuditService, private gateway: NotificationsGateway) {}
+
+  // ---------- Tệp đính kèm (đã mã hóa trên trình duyệt) ----------
+  private roomDir(roomId: string) {
+    return path.join(path.resolve(process.env.STORAGE_DIR || './storage'), 'chat', roomId);
+  }
+  private attPath(roomId: string, id: string) {
+    return path.join(this.roomDir(roomId), `${id}.bin`);
+  }
+  private async removeFiles(roomId: string, ids: string[]) {
+    for (const id of ids) await fsp.rm(this.attPath(roomId, id), { force: true });
+  }
+
+  async uploadAttachment(u: AuthUser, roomId: string, file?: Express.Multer.File) {
+    await this.member(u, roomId);
+    if (!file?.buffer?.length) throw badRequest('Chưa chọn tệp');
+    // Dọn tệp đã tải lên nhưng không gửi kèm tin nhắn nào sau 24 giờ
+    const stale = await this.prisma.chatAttachment.findMany({
+      where: { roomId, uploaderId: u.id, messageId: null, createdAt: { lt: new Date(Date.now() - ORPHAN_HOURS * 3600000) } },
+      select: { id: true },
+    });
+    if (stale.length) {
+      await this.prisma.chatAttachment.deleteMany({ where: { id: { in: stale.map((x) => x.id) } } });
+      await this.removeFiles(roomId, stale.map((x) => x.id));
+    }
+    const att = await this.prisma.chatAttachment.create({ data: { roomId, uploaderId: u.id, size: file.buffer.length }, select: { id: true, size: true } });
+    await fsp.mkdir(this.roomDir(roomId), { recursive: true });
+    await fsp.writeFile(this.attPath(roomId, att.id), file.buffer);
+    return att;
+  }
+
+  /** Đường dẫn tệp đã mã hóa; chỉ thành viên phòng, và tệp phải thuộc tin nhắn chưa thu hồi (hoặc là tệp mình vừa tải lên) */
+  async attachmentFile(u: AuthUser, roomId: string, id: string) {
+    await this.member(u, roomId);
+    const att = await this.prisma.chatAttachment.findFirst({ where: { id, roomId }, include: { message: { select: { recalledAt: true } } } });
+    if (!att || (!att.messageId && att.uploaderId !== u.id) || att.message?.recalledAt) throw notFound('Không tìm thấy tệp');
+    return this.attPath(roomId, att.id);
+  }
 
   // ---------- Khóa người dùng ----------
   myKey(u: AuthUser) {
@@ -178,11 +220,16 @@ export class ChatService {
   async send(u: AuthUser, roomId: string, dto: SendMessageDto) {
     const m = await this.member(u, roomId);
     if (m.room.needsRotation || dto.keyVersion !== m.room.currentKeyVersion) throw conflict('Khóa phòng đã thay đổi, vui lòng thử lại', 'ROTATE_REQUIRED');
+    const attIds = [...new Set(dto.attachmentIds ?? [])];
     const msg = await this.prisma.$transaction(async (tx) => {
       const x = await tx.chatMessage.create({
         data: { roomId, senderId: u.id, keyVersion: dto.keyVersion, iv: dto.iv, ciphertext: dto.ciphertext },
         select: { id: true, senderId: true, keyVersion: true, iv: true, ciphertext: true, systemText: true, recalledAt: true, createdAt: true },
       });
+      if (attIds.length) {
+        const r = await tx.chatAttachment.updateMany({ where: { id: { in: attIds }, roomId, uploaderId: u.id, messageId: null }, data: { messageId: x.id } });
+        if (r.count !== attIds.length) throw badRequest('Tệp đính kèm không hợp lệ hoặc đã được gửi');
+      }
       await tx.chatRoom.update({ where: { id: roomId }, data: { lastMessageAt: x.createdAt } });
       await tx.chatMember.update({ where: { roomId_userId: { roomId, userId: u.id } }, data: { lastReadAt: x.createdAt } });
       return x;
@@ -199,6 +246,11 @@ export class ChatService {
     if (Date.now() - msg.createdAt.getTime() > RECALL_HOURS * 3600000) throw badRequest(`Chỉ thu hồi được tin nhắn trong vòng ${RECALL_HOURS} giờ`);
     // Xóa hẳn bản mã, chỉ giữ dấu "đã thu hồi"
     await this.prisma.chatMessage.update({ where: { id: messageId }, data: { recalledAt: new Date(), ciphertext: null, iv: null } });
+    const atts = await this.prisma.chatAttachment.findMany({ where: { messageId }, select: { id: true } });
+    if (atts.length) {
+      await this.prisma.chatAttachment.deleteMany({ where: { messageId } });
+      await this.removeFiles(roomId, atts.map((a) => a.id));
+    }
     this.notifyRoom(roomId, 'chat:recall', { roomId, messageId });
     return { ok: true };
   }
@@ -251,6 +303,7 @@ export class ChatService {
     const rest = await this.prisma.chatMember.findMany({ where: { roomId }, orderBy: { joinedAt: 'asc' } });
     if (!rest.length) {
       await this.prisma.chatRoom.delete({ where: { id: roomId } });
+      await fsp.rm(this.roomDir(roomId), { recursive: true, force: true });
       return { ok: true, deleted: true };
     }
     if (target.role === 'OWNER' && !rest.some((r) => r.role === 'OWNER'))

@@ -52,6 +52,7 @@ export class SendMessageDto {
   @IsInt() @Min(1) keyVersion: number;
   @IsString() @MaxLength(64) iv: string;
   @IsString() @MinLength(1) @MaxLength(70000) ciphertext: string;
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true }) attachmentIds?: string[];
 }
 
 export class MessagesQuery {

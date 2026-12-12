@@ -1,9 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { createReadStream } from 'fs';
+import { memoryStorage } from 'multer';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, ReqMeta, RequestMeta } from '../common/decorators';
 import { badRequest } from '../common/errors';
 import { AddMembersDto, CreateRoomDto, MessagesQuery, MyKeyDto, RenameRoomDto, RotateDto, SendMessageDto, ShareKeysDto } from './chat.dto';
-import { ChatService } from './chat.service';
+import { ChatService, chatMaxFileBytes } from './chat.service';
 
 /** Tin nhắn nội bộ. Không có endpoint quản trị: không ai xem được phòng mình không tham gia. */
 @Controller('chat')
@@ -50,6 +54,30 @@ export class ChatController {
   @Put('rooms/:id')
   rename(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RenameRoomDto, @CurrentUser() u: AuthUser) {
     return this.chat.rename(u, id, dto.name);
+  }
+
+  /** Giới hạn tệp đính kèm cho giao diện */
+  @Get('limits')
+  limits() {
+    return { maxFileBytes: chatMaxFileBytes(), maxFilesPerMessage: 10 };
+  }
+
+  /** Tải lên tệp đã mã hóa (máy chủ chỉ nhận dữ liệu đã mã hóa, không biết tên hay loại tệp) */
+  @Post('rooms/:id/attachments')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: chatMaxFileBytes() + 64, files: 1 } }))
+  upload(@Param('id', ParseUUIDPipe) id: string, @UploadedFile() file: Express.Multer.File, @CurrentUser() u: AuthUser) {
+    return this.chat.uploadAttachment(u, id, file);
+  }
+
+  @Get('rooms/:id/attachments/:aid')
+  async download(@Param('id', ParseUUIDPipe) id: string, @Param('aid', ParseUUIDPipe) aid: string, @CurrentUser() u: AuthUser, @Res() res: Response) {
+    const file = await this.chat.attachmentFile(u, id, aid);
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const stream = createReadStream(file);
+    stream.on('error', () => res.status(404).end());
+    stream.pipe(res);
   }
 
   @Get('rooms/:id/messages')
