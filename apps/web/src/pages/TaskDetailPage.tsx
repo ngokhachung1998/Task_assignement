@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  ArrowLeftRight, Ban, Check, CheckCircle2, Download, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
+  ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ShareTaskDialog } from '../components/ShareTaskDialog';
 import { Avatar, Empty, ErrorBox, Field, Modal, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
 import { api, downloadFile } from '../lib/api';
+import { useAuth } from '../lib/auth';
 import { ACTION_LABEL, fDate, fDateTime, fRelative, fSize, STATUS } from '../lib/format';
 import type { TaskStatus, UserLite } from '../lib/types';
 
@@ -238,7 +239,8 @@ function CommentsTab({ t }: { t: any }) {
       setErr(e);
     }
   };
-  const roots = (list.data ?? []).filter((c: any) => !c.parentId);
+  // Góp ý theo từng tài liệu nằm ở thẻ Tài liệu
+  const roots = (list.data ?? []).filter((c: any) => !c.parentId && !c.documentId);
   const replies = (pid: string) => (list.data ?? []).filter((c: any) => c.parentId === pid);
   const renderItem = (c: any) => (
     <div className="flex gap-3">
@@ -290,12 +292,12 @@ function CommentsTab({ t }: { t: any }) {
     </div>
   );
 }
-function CommentOwnerActions({ c, onEdit, onDelete }: { c: any; onEdit: () => void; onDelete: () => void; me?: string }) {
+function CommentOwnerActions({ c, onEdit, onDelete, noEdit }: { c: any; onEdit: () => void; onDelete: () => void; me?: string; noEdit?: boolean }) {
   const meQ = useQuery({ queryKey: ['auth-me-lite'], queryFn: () => api.get('/auth/me'), staleTime: Infinity });
   if (meQ.data?.id !== c.userId) return null;
   return (
     <>
-      <button className="hover:text-ink cursor-pointer" onClick={onEdit}>Sửa</button>
+      {!noEdit && <button className="hover:text-ink cursor-pointer" onClick={onEdit}>Sửa</button>}
       <button className="hover:text-seal cursor-pointer" onClick={onDelete}>Xóa</button>
     </>
   );
@@ -306,6 +308,7 @@ function DocumentsTab({ t }: { t: any }) {
   const qc = useQueryClient();
   const toast = useToast();
   const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`) });
+  const comments = useQuery({ queryKey: ['comments', t.id], queryFn: () => api.get(`/tasks/${t.id}/comments`), refetchInterval: 30000 });
   const settings = useQuery({ queryKey: ['file-settings'], queryFn: () => api.get('/settings/files'), staleTime: 300000 });
   const upload = useUploader(t.id);
   const [preview, setPreview] = useState<{ url: string; name: string; mime: string } | null>(null);
@@ -314,7 +317,7 @@ function DocumentsTab({ t }: { t: any }) {
   const reqs = (t.taskType.requiredDocuments as any[]) ?? [];
   const doUpload = async (cat: Cat, files: FileList | null, extra: Record<string, string> = {}) => {
     if (!files?.length) return;
-    setBusy(cat + (extra.documentId ?? ''));
+    setBusy(cat + (extra.documentId ?? (extra.parentId ? extra.parentId + ':sup' : '')));
     try {
       for (const f of Array.from(files)) await upload(f, cat, extra);
       toast('Đã tải lên');
@@ -335,7 +338,10 @@ function DocumentsTab({ t }: { t: any }) {
     <div className="space-y-6">
       {settings.data && <p className="text-xs text-muted">Định dạng cho phép: {settings.data.allowedExtensions.join(', ')} · tối đa {settings.data.maxSizeMb} MB mỗi tệp</p>}
       {(Object.keys(CAT) as Cat[]).map((cat) => {
-        const list = (docs.data ?? []).filter((d: any) => d.category === cat);
+        const all = (docs.data ?? []).filter((d: any) => d.category === cat);
+        const ids = new Set(all.map((d: any) => d.id));
+        // Hồ sơ bổ sung hiển thị dưới tài liệu gốc; nếu tài liệu gốc đã bị xóa thì hiển thị như tài liệu thường
+        const list = all.filter((d: any) => !d.parentId || !ids.has(d.parentId));
         const catReqs = reqs.filter((r) => r.category === cat);
         return (
           <section key={cat}>
@@ -368,7 +374,24 @@ function DocumentsTab({ t }: { t: any }) {
             )}
             {!list.length ? <p className="rounded-md border border-dashed border-line px-3 py-4 text-center text-sm text-muted">Chưa có tài liệu</p> : (
               <ul className="divide-y divide-line rounded-md border border-line">
-                {list.map((d: any) => <DocRow key={d.id} d={d} t={t} canUpload={canUpload[cat]} onPreview={openPreview} onNewVersion={(f) => doUpload(cat, f, { documentId: d.id })} busy={busy === cat + d.id} onDeleted={() => docs.refetch()} />)}
+                {list.map((d: any) => (
+                  <DocRow
+                    key={d.id}
+                    d={d}
+                    t={t}
+                    canUpload={canUpload[cat]}
+                    onPreview={openPreview}
+                    onNewVersion={(f) => doUpload(cat, f, { documentId: d.id })}
+                    busy={busy === cat + d.id}
+                    onDeleted={() => docs.refetch()}
+                    supplements={all.filter((x: any) => x.parentId === d.id)}
+                    comments={(comments.data ?? []).filter((c: any) => c.documentId === d.id)}
+                    onComment={() => comments.refetch()}
+                    onSupplement={(f) => doUpload(cat, f, { parentId: d.id })}
+                    supplementBusy={busy === cat + d.id + ':sup'}
+                    renderChild={(x: any) => <DocRow key={x.id} d={x} t={t} canUpload={canUpload[cat] || t.can.supplement} onPreview={openPreview} onNewVersion={(f) => doUpload(cat, f, { documentId: x.id })} busy={busy === cat + x.id} onDeleted={() => docs.refetch()} child />}
+                  />
+                ))}
               </ul>
             )}
           </section>
@@ -381,15 +404,36 @@ function DocumentsTab({ t }: { t: any }) {
   );
 }
 
-function DocRow({ d, t, canUpload, onPreview, onNewVersion, busy, onDeleted }: { d: any; t: any; canUpload: boolean; onPreview: (v: any) => void; onNewVersion: (f: FileList | null) => void; busy: boolean; onDeleted: () => void }) {
+interface DocRowProps {
+  d: any;
+  t: any;
+  canUpload: boolean;
+  onPreview: (v: any) => void;
+  onNewVersion: (f: FileList | null) => void;
+  busy: boolean;
+  onDeleted: () => void;
+  /** Dòng hồ sơ bổ sung nằm dưới tài liệu gốc */
+  child?: boolean;
+  supplements?: any[];
+  comments?: any[];
+  onComment?: () => void;
+  onSupplement?: (f: FileList | null) => void;
+  supplementBusy?: boolean;
+  renderChild?: (d: any) => ReactNode;
+}
+
+function DocRow({ d, t, canUpload, onPreview, onNewVersion, busy, onDeleted, child, supplements = [], comments = [], onComment, onSupplement, supplementBusy, renderChild }: DocRowProps) {
   const [showAll, setShowAll] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const { me } = useAuth();
   const toast = useToast();
   const cur = d.versions[0];
   const vs = showAll ? d.versions : [cur];
+  const Tag = child ? 'div' : 'li';
   return (
-    <li className="px-3 py-2.5">
+    <Tag className={child ? 'py-2' : 'px-3 py-2.5'}>
       <div className="flex flex-wrap items-center gap-2">
-        <FileText className="size-5 text-muted" aria-hidden />
+        {child ? <CornerDownRight className="size-4 text-muted" aria-hidden /> : <FileText className="size-5 text-muted" aria-hidden />}
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{d.title}</span>
           <span className="text-xs text-muted">Phiên bản {cur.versionNo} · {cur.uploadedByName} · {fDateTime(cur.uploadedAt)} · {fSize(cur.sizeBytes)}{cur.locked && ' · đã nộp nghiệm thu'}</span>
@@ -403,7 +447,7 @@ function DocRow({ d, t, canUpload, onPreview, onNewVersion, busy, onDeleted }: {
               <input type="file" className="sr-only" onChange={(e) => { onNewVersion(e.target.files); e.target.value = ''; }} />
             </label>
           )}
-          {!d.versions.some((v: any) => v.locked) && (t.can.edit || canUpload) && (
+          {!d.versions.some((v: any) => v.locked) && (t.can.edit || canUpload || d.createdBy === me?.id) && (
             <button className="btn-ghost min-h-9 px-2 hover:text-seal" aria-label="Xóa tài liệu" onClick={async () => { try { await api.del(`/documents/${d.id}`); onDeleted(); } catch (e: any) { toast(e.message, 'err'); } }}><Trash2 className="size-4" /></button>
           )}
         </div>
@@ -423,7 +467,101 @@ function DocRow({ d, t, canUpload, onPreview, onNewVersion, busy, onDeleted }: {
           )}
         </div>
       )}
-    </li>
+      {!child && (
+        <>
+          {comments.length > 0 && <DocComments t={t} d={d} comments={comments} onChange={() => onComment?.()} />}
+          {supplements.length > 0 && (
+            <div className="ml-7 mt-1.5 border-l-2 border-line pl-3" aria-label={`Hồ sơ bổ sung cho ${d.title}`}>
+              <div className="text-xs font-medium text-muted">Hồ sơ bổ sung ({supplements.length})</div>
+              {supplements.map((x) => renderChild?.(x))}
+            </div>
+          )}
+          <div className="ml-7 mt-1.5 flex flex-wrap gap-1">
+            {t.can.comment && !writing && (
+              <button className="btn-ghost min-h-8 px-2 text-xs" onClick={() => setWriting(true)}><MessageSquare className="size-3.5" /> Góp ý</button>
+            )}
+            {(canUpload || t.can.supplement) && (
+              <label className="btn-ghost min-h-8 cursor-pointer px-2 text-xs">
+                {supplementBusy ? <Loader2 className="size-3.5 animate-spin" /> : <FilePlus2 className="size-3.5" />} Bổ sung hồ sơ
+                <input type="file" multiple className="sr-only" onChange={(e) => { onSupplement?.(e.target.files); e.target.value = ''; }} />
+              </label>
+            )}
+          </div>
+          {writing && <DocCommentForm t={t} d={d} onDone={() => { setWriting(false); onComment?.(); }} onCancel={() => setWriting(false)} />}
+        </>
+      )}
+    </Tag>
+  );
+}
+
+/** Góp ý cho một tài liệu: hiển thị gọn ngay dưới tài liệu, có trả lời một cấp */
+function DocComments({ t, d, comments, onChange }: { t: any; d: any; comments: any[]; onChange: () => void }) {
+  const [replyTo, setReplyTo] = useState<any>(null);
+  const toast = useToast();
+  const roots = comments.filter((c) => !c.parentId);
+  const item = (c: any) => (
+    <div className="flex gap-2">
+      <Avatar name={c.userName ?? '?'} userId={c.userId} size="sm" />
+      <div className="min-w-0 flex-1 text-sm">
+        <span className="font-medium">{c.userName}</span> <span className="text-xs text-muted" title={fDateTime(c.createdAt)}>{fRelative(c.createdAt)}{c.editedAt && ' · đã sửa'}</span>
+        {c.deletedAt ? <p className="italic text-muted">Góp ý đã bị xóa</p> : <p className="whitespace-pre-wrap break-words">{c.content}</p>}
+        {!c.deletedAt && (
+          <div className="flex gap-3 text-xs text-muted">
+            {!c.parentId && t.can.comment && <button className="hover:text-ink cursor-pointer" onClick={() => setReplyTo(c)}>Trả lời</button>}
+            <CommentOwnerActions c={c} onEdit={() => undefined} onDelete={async () => { await api.del(`/tasks/${t.id}/comments/${c.id}`).catch((e) => toast(e.message, 'err')); onChange(); }} noEdit />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  return (
+    <div className="ml-7 mt-2 space-y-2 rounded-md bg-amber-50/60 px-3 py-2 ring-1 ring-amber/15" aria-label={`Góp ý cho ${d.title}`}>
+      {roots.map((c) => (
+        <div key={c.id} className="space-y-2">
+          {item(c)}
+          {comments.filter((r) => r.parentId === c.id).map((r) => <div key={r.id} className="ml-8">{item(r)}</div>)}
+          {replyTo?.id === c.id && <div className="ml-8"><DocCommentForm t={t} d={d} parentId={c.id} onDone={() => { setReplyTo(null); onChange(); }} onCancel={() => setReplyTo(null)} /></div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DocCommentForm({ t, d, parentId, onDone, onCancel }: { t: any; d: any; parentId?: string; onDone: () => void; onCancel: () => void }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.post(`/tasks/${t.id}/comments`, parentId ? { content: text.trim(), parentId } : { content: text.trim(), documentId: d.id });
+      onDone();
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={send} className={clsx('space-y-2', !parentId && 'ml-7 mt-2')}>
+      <textarea
+        className="textarea min-h-16"
+        autoFocus
+        placeholder={parentId ? 'Viết trả lời…' : 'Ví dụ: Thiếu hợp đồng, nhờ bổ sung'}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={5000}
+        aria-label={parentId ? 'Nội dung trả lời' : `Góp ý cho ${d.title}`}
+      />
+      <ErrorBox error={err} />
+      <div className="flex gap-2">
+        <button className="btn-primary min-h-8 text-xs" disabled={busy || !text.trim()}><Send className="size-3.5" /> Gửi góp ý</button>
+        <button type="button" className="btn-ghost min-h-8 text-xs" onClick={onCancel}>Hủy</button>
+      </div>
+    </form>
   );
 }
 

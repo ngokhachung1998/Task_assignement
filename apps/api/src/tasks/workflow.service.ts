@@ -313,14 +313,25 @@ export class WorkflowService {
   async addComment(user: AuthUser, taskId: string, dto: CommentDto, meta: RequestMeta) {
     const acc = await this.access.load(user, taskId);
     this.tasks.ensure(acc, 'comment', 'Bạn không thể bình luận công việc này');
+    let documentId = dto.documentId;
     if (dto.parentId) {
       const p = await this.prisma.taskComment.findUnique({ where: { id: dto.parentId } });
       if (!p || p.taskId !== taskId) throw badRequest('Bình luận gốc không hợp lệ');
+      documentId = p.documentId ?? undefined; // trả lời nằm cùng chỗ với bình luận gốc
     }
-    const c = await this.prisma.taskComment.create({ data: { taskId, userId: user.id, content: dto.content, parentId: dto.parentId } });
-    await this.audit.log({ actorId: user.id, action: 'task.comment', entityType: 'comment', entityId: c.id, taskId, after: { content: dto.content }, meta });
+    const doc = documentId ? await this.prisma.document.findUnique({ where: { id: documentId } }) : null;
+    if (documentId && (!doc || doc.taskId !== taskId || doc.deletedAt)) throw notFound('Không tìm thấy tài liệu');
+    const c = await this.prisma.taskComment.create({ data: { taskId, userId: user.id, content: dto.content, parentId: dto.parentId, documentId } });
+    await this.audit.log({ actorId: user.id, action: 'task.comment', entityType: 'comment', entityId: c.id, taskId, after: { content: dto.content, ...(doc ? { document: doc.title } : {}) }, meta });
     const rec = await this.tasks.recipients(taskId, ['OWNER', 'COLLABORATOR', 'SUPERVISOR', 'APPROVER'], true);
-    await this.notifications.notify(rec, { type: 'TASK_COMMENT', title: `${user.fullName} bình luận trong ${acc.task.code}`, body: dto.content.slice(0, 200), taskId, actorId: user.id });
+    if (doc) rec.push(doc.createdBy);
+    await this.notifications.notify(rec, {
+      type: 'TASK_COMMENT',
+      title: doc ? `${user.fullName} góp ý tài liệu "${doc.title}" trong ${acc.task.code}` : `${user.fullName} bình luận trong ${acc.task.code}`,
+      body: dto.content.slice(0, 200),
+      taskId,
+      actorId: user.id,
+    });
     return { ...c, userName: user.fullName };
   }
 

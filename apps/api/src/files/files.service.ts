@@ -7,6 +7,7 @@ import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { RequestMeta } from '../common/decorators';
 import { badRequest, forbidden, notFound } from '../common/errors';
+import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { TaskAccessService } from '../tasks/task-access.service';
@@ -41,13 +42,14 @@ export interface UploadInput {
   title?: string;
   documentId?: string;
   requirementId?: string;
+  parentId?: string;
   note?: string;
 }
 
 @Injectable()
 export class FilesService {
   private root = path.resolve(process.env.STORAGE_DIR || './storage');
-  constructor(private prisma: PrismaService, private access: TaskAccessService, private settings: SettingsService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private access: TaskAccessService, private settings: SettingsService, private audit: AuditService, private notifications: NotificationsService) {}
 
   private async sha256(file: string) {
     const h = createHash('sha256');
@@ -83,10 +85,22 @@ export class FilesService {
         if (!doc || doc.taskId !== taskId || doc.deletedAt) throw notFound('Không tìm thấy tài liệu');
         category = doc.category;
       }
+      // Hồ sơ bổ sung: luôn gắn vào tài liệu gốc (một cấp), cùng nhóm tài liệu
+      let parent: { id: string; title: string; createdBy: string; category: DocumentCategory } | null = null;
+      const parentId = doc?.parentId ?? (input.documentId ? null : input.parentId);
+      if (parentId) {
+        const p = await this.prisma.document.findUnique({ where: { id: parentId } });
+        if (!p || p.taskId !== taskId || p.deletedAt) throw notFound('Không tìm thấy tài liệu gốc');
+        const root = p.parentId ? await this.prisma.document.findUnique({ where: { id: p.parentId } }) : p;
+        if (!root || root.deletedAt) throw notFound('Không tìm thấy tài liệu gốc');
+        parent = root;
+        category = root.category;
+      }
       const allowed =
         (category === 'ASSIGNMENT' && acc.can.uploadAssignment) ||
         (category === 'EXECUTION' && acc.can.uploadExecution) ||
-        (category === 'ACCEPTANCE' && acc.can.uploadAcceptance);
+        (category === 'ACCEPTANCE' && acc.can.uploadAcceptance) ||
+        (!!parent && acc.can.supplement);
       if (!allowed) throw forbidden('Bạn không có quyền tải lên loại tài liệu này ở trạng thái hiện tại');
       if (input.requirementId) {
         const req = await this.prisma.taskTypeRequiredDocument.findUnique({ where: { id: input.requirementId } });
@@ -102,7 +116,7 @@ export class FilesService {
       const version = await this.prisma.$transaction(async (tx) => {
         if (!doc) {
           doc = await tx.document.create({
-            data: { taskId, category, title: input.title?.trim() || info.original, createdBy: user.id, requirementId: input.requirementId },
+            data: { taskId, category, title: input.title?.trim() || info.original, createdBy: user.id, requirementId: parent ? undefined : input.requirementId, parentId: parent?.id },
           });
         }
         const last = await tx.documentVersion.findFirst({ where: { documentId: doc.id }, orderBy: { versionNo: 'desc' } });
@@ -121,11 +135,22 @@ export class FilesService {
         });
         await tx.document.update({ where: { id: doc.id }, data: { currentVersionId: v.id } });
         await this.audit.log(
-          { actorId: user.id, action: 'document.upload', entityType: 'document', entityId: doc.id, taskId, after: { name: info.original, version: v.versionNo, category, size: file.size, sha256: sha }, meta },
+          { actorId: user.id, action: 'document.upload', entityType: 'document', entityId: doc.id, taskId, after: { name: info.original, version: v.versionNo, category, size: file.size, sha256: sha, ...(parent ? { supplementOf: parent.title } : {}) }, meta },
           tx,
         );
         return v;
       });
+      if (parent && version.versionNo === 1) {
+        // Báo cho người tải tài liệu gốc và những người đã góp ý tài liệu đó
+        const commenters = await this.prisma.taskComment.findMany({ where: { documentId: parent.id, deletedAt: null }, select: { userId: true } });
+        await this.notifications.notify([parent.createdBy, acc.task.assignerId, ...commenters.map((c) => c.userId)], {
+          type: 'TASK_COMMENT',
+          title: `${user.fullName} bổ sung hồ sơ cho tài liệu "${parent.title}" trong ${acc.task.code}`,
+          body: info.original,
+          taskId,
+          actorId: user.id,
+        });
+      }
       return { documentId: doc!.id, versionId: version.id, versionNo: version.versionNo, originalName: version.originalName };
     } finally {
       await fs.unlink(file.path).catch(() => undefined);
@@ -176,7 +201,9 @@ export class FilesService {
     const acc = await this.access.load(user, doc.taskId);
     if (doc.versions.some((v) => v.submissionId)) throw forbidden('Tài liệu đã nằm trong một lần nộp kết quả, không thể xóa (chỉ được thêm phiên bản mới)');
     if (doc.createdBy !== user.id && !acc.can.edit) throw forbidden('Chỉ người tải lên hoặc người giao việc được xóa tài liệu');
-    await this.prisma.document.update({ where: { id: documentId }, data: { deletedAt: new Date() } });
+    const now = new Date();
+    // Xóa tài liệu gốc thì hồ sơ bổ sung bên dưới (chưa nộp nghiệm thu) cũng bị xóa
+    await this.prisma.document.updateMany({ where: { OR: [{ id: documentId }, { parentId: documentId, versions: { none: { submissionId: { not: null } } } }], deletedAt: null }, data: { deletedAt: now } });
     await this.audit.log({ actorId: user.id, action: 'document.delete', entityType: 'document', entityId: documentId, taskId: doc.taskId, before: { title: doc.title }, meta });
     return { ok: true };
   }

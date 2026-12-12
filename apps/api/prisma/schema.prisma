@@ -538,6 +538,9 @@ model TaskComment {
   userId    String        @map("user_id") @db.Uuid
   parentId  String?       @map("parent_id") @db.Uuid
   parent    TaskComment?  @relation("Replies", fields: [parentId], references: [id])
+  /// Góp ý cho một tài liệu cụ thể (null: trao đổi chung của công việc)
+  documentId String?      @map("document_id") @db.Uuid
+  document   Document?    @relation(fields: [documentId], references: [id], onDelete: Cascade)
   replies   TaskComment[] @relation("Replies")
   content   String
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
@@ -545,6 +548,7 @@ model TaskComment {
   deletedAt DateTime?     @map("deleted_at") @db.Timestamptz
 
   @@index([taskId, createdAt])
+  @@index([documentId])
   @@map("task_comments")
 }
 
@@ -603,8 +607,14 @@ model Document {
   createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz
   deletedAt        DateTime?         @map("deleted_at") @db.Timestamptz
   versions         DocumentVersion[] @relation("Versions")
+  /// Hồ sơ bổ sung nằm dưới một tài liệu gốc (một cấp)
+  parentId         String?           @map("parent_id") @db.Uuid
+  parent           Document?         @relation("Supplements", fields: [parentId], references: [id])
+  supplements      Document[]        @relation("Supplements")
+  comments         TaskComment[]
 
   @@index([taskId])
+  @@index([parentId])
   @@map("documents")
 }
 
