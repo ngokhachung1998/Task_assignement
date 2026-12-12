@@ -1,11 +1,12 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Copy, DatabaseBackup, Pencil, Plus, Send, Trash2 } from 'lucide-react';
+import { Copy, DatabaseBackup, Pencil, Plus, Send, Trash2, Upload } from 'lucide-react';
 import { ReactNode, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Empty, ErrorBox, Field, Modal, PageHeader, Pagination, Spinner, Tabs, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
+import { useOrg } from '../../lib/org';
 import { ACTION_LABEL, fDateTime, fSize } from '../../lib/format';
 import { PERM } from '../../lib/types';
 import { PrioritiesTab, TaskTypesTab, WorkflowsTab } from './TaskConfigTabs';
@@ -85,6 +86,48 @@ function SettingsSection<T extends Record<string, any>>({ k, title, desc, initia
   );
 }
 
+function LogoSection() {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { logo } = useOrg();
+  const [busy, setBusy] = useState(false);
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: ['public-settings'] });
+    qc.invalidateQueries({ queryKey: ['settings'] });
+  };
+  const upload = async (file?: File) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      await api.upload('/settings/logo', fd);
+      toast('Đã cập nhật logo');
+      refresh();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card flex flex-wrap items-center gap-5 p-5">
+      <img src={logo} alt="Logo hiện tại" className="size-20 rounded-xl object-contain ring-1 ring-line" />
+      <div className="min-w-0 flex-1">
+        <h2 className="font-semibold text-ink">Logo đơn vị</h2>
+        <p className="text-sm text-muted">Hiển thị ở màn hình đăng nhập, thanh menu, biểu tượng trên tab trình duyệt và báo cáo PDF. Ảnh PNG, JPG hoặc WEBP, tối đa 2 MB, nên là ảnh vuông.</p>
+      </div>
+      <div className="flex gap-2">
+        <label className={clsx('btn-primary', busy && 'pointer-events-none opacity-60')}>
+          <Upload className="size-4" /> {busy ? 'Đang tải lên…' : 'Tải logo mới'}
+          <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        <button className="btn-secondary" onClick={async () => { await api.del('/settings/logo'); toast('Đã dùng lại logo mặc định'); refresh(); }}>Dùng logo mặc định</button>
+      </div>
+    </section>
+  );
+}
+
 const nums = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean).map(Number);
 
 function GeneralTab() {
@@ -94,7 +137,8 @@ function GeneralTab() {
   const s = q.data;
   return (
     <div className="grid max-w-5xl gap-4">
-      <SettingsSection k="org" title="Thông tin đơn vị" desc="Hiển thị trên màn hình đăng nhập, báo cáo xuất ra và email" initial={s.org}>
+      <LogoSection />
+      <SettingsSection k="org" title="Thông tin đơn vị" desc="Hiển thị trên màn hình đăng nhập, chân trang, báo cáo xuất ra và email" initial={s.org} transform={({ logoUrl, ...rest }) => rest}>
         {(v, set) => (
           <>
             <Field label="Tên đơn vị"><input className="input" value={v.name} onChange={(e) => set({ name: e.target.value })} /></Field>
@@ -102,6 +146,7 @@ function GeneralTab() {
             <Field label="Địa chỉ" className="sm:col-span-2"><input className="input" value={v.address} onChange={(e) => set({ address: e.target.value })} /></Field>
             <Field label="Điện thoại"><input className="input" value={v.phone} onChange={(e) => set({ phone: e.target.value })} /></Field>
             <Field label="Email"><input className="input" type="email" value={v.email} onChange={(e) => set({ email: e.target.value })} /></Field>
+            <Field label="Mã số thuế"><input className="input" value={v.taxCode ?? ''} onChange={(e) => set({ taxCode: e.target.value })} /></Field>
           </>
         )}
       </SettingsSection>

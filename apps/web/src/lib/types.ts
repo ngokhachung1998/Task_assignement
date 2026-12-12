@@ -42,6 +42,7 @@ export interface Paged<T> { items: T[]; total: number; page: number; pageSize: n
 
 export const PERM = {
   USER_MANAGE: 'user.manage',
+  USER_VIEW_ONLINE: 'user.view_online',
   ROLE_MANAGE: 'role.manage',
   ORG_MANAGE: 'org.manage',
   SETTINGS_MANAGE: 'settings.manage',

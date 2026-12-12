@@ -24,6 +24,7 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/prisma ./prisma
 COPY package.json ./
 COPY scripts ./scripts
+COPY assets ./assets
 USER app
 EXPOSE 3000
 # Bỏ entrypoint khởi động PostgreSQL của ảnh gốc; ảnh này chỉ chạy API

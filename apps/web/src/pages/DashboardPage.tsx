@@ -1,17 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { AlarmClock, AlertOctagon, CheckCircle2, CircleDot, ListTodo, Plus, Stamp, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { axisProps, CHART, ChartLegend, gridProps, segGap, tooltipProps, useNarrow } from '../components/charts';
 import { PageHeader, PriorityTag, Progress, Spinner, StatCard, StatusBadge, Tabs } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fDate, fDue, STATUS } from '../lib/format';
 import { PERM, TaskStatus } from '../lib/types';
 
-const C = { ink: '#1F3A5F', sky: '#2563A8', jade: '#2E7D5B', amber: '#A86A12', seal: '#B3261E', plum: '#6B5B95', muted: '#8A9099', grid: '#E6EAF0' };
-const STATUS_COLOR: Record<TaskStatus, string> = { TODO: '#5B6675', IN_PROGRESS: C.sky, PENDING_APPROVAL: C.amber, COMPLETED: C.jade, REJECTED: C.seal, ON_HOLD: C.plum, CANCELLED: '#B5BBC4' };
-const tick = { fontSize: 12, fill: '#5B6675' };
+const STATUS_COLOR: Record<TaskStatus, string> = { TODO: CHART.neutral, IN_PROGRESS: CHART.open, PENDING_APPROVAL: CHART.late, COMPLETED: CHART.done, REJECTED: CHART.danger, ON_HOLD: CHART.plum, CANCELLED: CHART.soft };
 
 export function DashboardPage() {
   const { me, can } = useAuth();
@@ -42,7 +41,12 @@ export function DashboardPage() {
 
 function AttentionTable({ rows, empty }: { rows: any[]; empty: string }) {
   const nav = useNavigate();
-  if (!rows?.length) return <p className="px-4 py-8 text-center text-sm text-muted">{empty}</p>;
+  if (!rows?.length)
+    return (
+      <p className="flex items-center justify-center gap-2 px-4 pb-8 pt-4 text-sm text-muted">
+        <CheckCircle2 className="size-4 text-jade" aria-hidden /> {empty}
+      </p>
+    );
   return (
     <div className="overflow-x-auto">
       <table className="w-full">
@@ -68,11 +72,14 @@ function AttentionTable({ rows, empty }: { rows: any[]; empty: string }) {
   );
 }
 
-function ChartCard({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
+function ChartCard({ title, sub, children, action }: { title: string; sub?: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <section className="card p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="font-semibold text-ink">{title}</h2>
+    <section className="card p-4 sm:p-5">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-semibold text-ink">{title}</h2>
+          {sub && <p className="mt-0.5 text-xs text-muted">{sub}</p>}
+        </div>
         {action}
       </div>
       {children}
@@ -85,21 +92,23 @@ function OrgDashboard() {
   const q = useQuery({ queryKey: ['dashboard', 'overview'], queryFn: () => api.get('/dashboard/overview') });
   const [att, setAtt] = useState<'overdue' | 'pendingApproval' | 'dueSoon' | 'slow'>('overdue');
   const [trend, setTrend] = useState<'weeks' | 'months'>('weeks');
+  const narrow = useNarrow();
   if (q.isLoading) return <Spinner />;
   const d = q.data;
   if (!d) return null;
   const s = d.summary;
-  const statusData = (Object.keys(STATUS) as TaskStatus[]).map((k) => ({ key: k, name: STATUS[k].label, value: d.byStatus[k], fill: STATUS_COLOR[k] }));
+  const statusData = (Object.keys(STATUS) as TaskStatus[]).map((k) => ({ key: k, name: STATUS[k].label, value: d.byStatus[k], fill: STATUS_COLOR[k] })).filter((x) => x.value > 0);
+  const priorityData = (d.byPriority as any[]).map((p) => ({ ...p, closed: Math.max(0, p.total - p.open) }));
   const trendData = (d.trend[trend] as any[]).map((x) => ({ ...x, label: trend === 'weeks' ? fDate(x.week).slice(0, 5) : `T${x.month.slice(5)}/${x.month.slice(2, 4)}` }));
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Quá hạn" value={s.overdue} tone="seal" hint="Cần xử lý ngay" onClick={() => nav('/tasks/all?overdue=1')} />
-        <StatCard label="Chờ phê duyệt" value={s.pendingApproval} tone="amber" onClick={() => nav('/tasks/all?status=PENDING_APPROVAL')} />
-        <StatCard label="Sắp đến hạn (3 ngày)" value={s.dueSoon} tone="sky" onClick={() => nav('/tasks/all?dueSoon=1')} />
-        <StatCard label="Bị từ chối, cần bổ sung" value={s.rejected} tone="plum" onClick={() => nav('/tasks/all?rework=1')} />
+        <StatCard icon={AlertOctagon} label="Quá hạn" value={s.overdue} tone="seal" hint={s.overdue ? "Cần xử lý ngay" : "Không có việc trễ"} onClick={() => nav('/tasks/all?overdue=1')} />
+        <StatCard icon={Stamp} label="Chờ phê duyệt" value={s.pendingApproval} tone="amber" hint="Đã nộp, chờ nghiệm thu" onClick={() => nav('/tasks/all?status=PENDING_APPROVAL')} />
+        <StatCard icon={AlarmClock} label="Sắp đến hạn" value={s.dueSoon} tone="sky" hint="Trong 3 ngày tới" onClick={() => nav('/tasks/all?dueSoon=1')} />
+        <StatCard icon={Undo2} label="Cần bổ sung" value={s.rejected} tone="plum" hint="Bị từ chối nghiệm thu" onClick={() => nav('/tasks/all?rework=1')} />
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="card grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-3 lg:grid-cols-6">
         <MiniStat label="Tổng số công việc" value={s.total} />
         <MiniStat label="Mới giao (7 ngày)" value={s.newlyAssigned} />
         <MiniStat label="Việc cần làm" value={s.todo} />
@@ -108,9 +117,9 @@ function OrgDashboard() {
         <MiniStat label="Tỷ lệ đúng hạn" value={s.onTimeRate === null ? '—' : `${s.onTimeRate}%`} strong />
       </div>
 
-      <section className="card">
-        <div className="px-4 pt-3">
-          <h2 className="mb-2 font-semibold text-ink">Công việc cần chú ý</h2>
+      <section className="card overflow-hidden">
+        <div className="px-4 pt-4 sm:px-5">
+          <h2 className="mb-1 font-semibold text-ink">Công việc cần chú ý</h2>
           <Tabs
             tabs={[
               { key: 'overdue', label: 'Quá hạn', count: d.attention.overdue.length },
@@ -126,79 +135,95 @@ function OrgDashboard() {
       </section>
 
       <div className="grid gap-5 xl:grid-cols-2">
-        <ChartCard title="Công việc theo trạng thái">
-          <ResponsiveContainer width="100%" height={260}>
-            <BarChart data={statusData} layout="vertical" margin={{ left: 20, right: 24 }}>
-              <CartesianGrid horizontal={false} stroke={C.grid} />
-              <XAxis type="number" allowDecimals={false} tick={tick} />
-              <YAxis type="category" dataKey="name" width={130} tick={tick} />
-              <Tooltip formatter={(v) => [v, 'Số công việc']} />
-              <Bar dataKey="value" radius={[0, 4, 4, 0]} barSize={18} />
+        <ChartCard title="Công việc theo trạng thái" sub={`${s.total} công việc trong phạm vi · ẩn trạng thái không có việc`}>
+          <ResponsiveContainer width="100%" height={Math.max(1, statusData.length) * 36 + 8}>
+            <BarChart data={statusData} layout="vertical" margin={{ left: 0, right: 36, top: 0, bottom: 0 }}>
+              <CartesianGrid horizontal={false} {...gridProps} />
+              <XAxis type="number" allowDecimals={false} hide />
+              <YAxis type="category" dataKey="name" width={narrow ? 118 : 140} {...axisProps} />
+              <Tooltip {...tooltipProps} />
+              <Bar dataKey="value" name="Số công việc" radius={[0, 4, 4, 0]} barSize={18} background={{ fill: '#F4F6F9', radius: 4 }}>
+                <LabelList dataKey="value" position="right" className="tabular" style={{ fontSize: 12, fontWeight: 600, fill: '#2b2f36' }} />
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
         <ChartCard
           title="Tiến độ giao và hoàn thành"
+          sub={trend === 'weeks' ? 'Số việc giao mới và hoàn thành mỗi tuần' : 'Số việc giao mới và hoàn thành mỗi tháng'}
           action={
-            <div className="flex rounded-md border border-line p-0.5 text-sm">
+            <div className="flex rounded-md bg-paper p-0.5 text-sm ring-1 ring-line" role="group" aria-label="Chu kỳ">
               {(['weeks', 'months'] as const).map((k) => (
-                <button key={k} onClick={() => setTrend(k)} className={`rounded px-2.5 py-1 cursor-pointer ${trend === k ? 'bg-ink text-white' : 'text-muted'}`}>{k === 'weeks' ? 'Theo tuần' : 'Theo tháng'}</button>
+                <button
+                  key={k}
+                  onClick={() => setTrend(k)}
+                  aria-pressed={trend === k}
+                  className={`min-h-8 rounded px-3 cursor-pointer transition-colors duration-150 ${trend === k ? 'bg-white font-medium text-ink shadow-sm' : 'text-muted hover:text-lead'}`}
+                >
+                  {k === 'weeks' ? 'Theo tuần' : 'Theo tháng'}
+                </button>
               ))}
             </div>
           }
         >
-          <ResponsiveContainer width="100%" height={260}>
-            <LineChart data={trendData} margin={{ right: 16 }}>
-              <CartesianGrid vertical={false} stroke={C.grid} />
-              <XAxis dataKey="label" tick={tick} />
-              <YAxis allowDecimals={false} tick={tick} width={32} />
-              <Tooltip />
-              <Legend />
-              <Line type="monotone" dataKey="assigned" name="Giao mới" stroke={C.sky} strokeWidth={2} dot={false} />
-              <Line type="monotone" dataKey="completed" name="Hoàn thành" stroke={C.jade} strokeWidth={2} dot={false} />
-            </LineChart>
+          <ResponsiveContainer width="100%" height={240}>
+            <AreaChart data={trendData} margin={{ right: 8, left: -8, top: 8 }}>
+              <defs>
+                <linearGradient id="gAssigned" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={CHART.open} stopOpacity={0.16} /><stop offset="1" stopColor={CHART.open} stopOpacity={0} /></linearGradient>
+                <linearGradient id="gDone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={CHART.done} stopOpacity={0.16} /><stop offset="1" stopColor={CHART.done} stopOpacity={0} /></linearGradient>
+              </defs>
+              <CartesianGrid vertical={false} {...gridProps} />
+              <XAxis dataKey="label" {...axisProps} minTickGap={12} />
+              <YAxis allowDecimals={false} {...axisProps} width={36} />
+              <Tooltip {...tooltipProps} cursor={{ stroke: CHART.soft, strokeWidth: 1 }} />
+              <Area type="linear" dataKey="assigned" name="Giao mới" stroke={CHART.open} strokeWidth={2} fill="url(#gAssigned)" dot={false} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }} />
+              <Area type="linear" dataKey="completed" name="Hoàn thành" stroke={CHART.done} strokeWidth={2} fill="url(#gDone)" dot={false} activeDot={{ r: 5, stroke: '#fff', strokeWidth: 2 }} />
+            </AreaChart>
           </ResponsiveContainer>
+          <ChartLegend items={[{ label: 'Giao mới', color: CHART.open, line: true }, { label: 'Hoàn thành', color: CHART.done, line: true }]} />
         </ChartCard>
-        <ChartCard title="Hiệu suất nhân viên (người chịu trách nhiệm chính)">
-          <ResponsiveContainer width="100%" height={Math.max(220, d.employees.length * 30)}>
-            <BarChart data={d.employees} layout="vertical" margin={{ left: 20, right: 24 }}>
-              <CartesianGrid horizontal={false} stroke={C.grid} />
-              <XAxis type="number" allowDecimals={false} tick={tick} />
-              <YAxis type="category" dataKey="fullName" width={140} tick={tick} />
-              <Tooltip />
-              <Legend />
-              <Bar dataKey="onTime" name="Hoàn thành đúng hạn" stackId="a" fill={C.jade} barSize={16} />
-              <Bar dataKey="open" name="Đang mở" stackId="a" fill={C.sky} />
-              <Bar dataKey="overdue" name="Quá hạn" fill={C.seal} barSize={16} />
+        <ChartCard title="Hiệu suất nhân viên" sub="Theo người chịu trách nhiệm chính">
+          <ResponsiveContainer width="100%" height={Math.max(160, d.employees.length * 44 + 24)}>
+            <BarChart data={d.employees} layout="vertical" margin={{ left: 0, right: 16, top: 0, bottom: 0 }} barCategoryGap="28%">
+              <CartesianGrid horizontal={false} {...gridProps} />
+              <XAxis type="number" allowDecimals={false} {...axisProps} />
+              <YAxis type="category" dataKey="fullName" width={narrow ? 104 : 140} {...axisProps} />
+              <Tooltip {...tooltipProps} />
+              <Bar dataKey="onTime" name="Hoàn thành đúng hạn" stackId="a" fill={CHART.done} barSize={14} {...segGap} />
+              <Bar dataKey="open" name="Đang mở" stackId="a" fill={CHART.open} radius={[0, 4, 4, 0]} {...segGap} />
+              <Bar dataKey="overdue" name="Quá hạn" fill={CHART.danger} barSize={14} radius={[0, 4, 4, 0]} {...segGap} />
             </BarChart>
           </ResponsiveContainer>
+          <ChartLegend items={[{ label: 'Hoàn thành đúng hạn', color: CHART.done }, { label: 'Đang mở', color: CHART.open }, { label: 'Quá hạn', color: CHART.danger }]} />
         </ChartCard>
         <ChartCard title="Công việc theo phòng ban">
-          <ResponsiveContainer width="100%" height={Math.max(220, d.byDepartment.length * 34)}>
-            <BarChart data={d.byDepartment} layout="vertical" margin={{ left: 20, right: 24 }}>
-              <CartesianGrid horizontal={false} stroke={C.grid} />
-              <XAxis type="number" allowDecimals={false} tick={tick} />
-              <YAxis type="category" dataKey="name" width={170} tick={tick} />
-              <Tooltip />
-              <Legend />
-              <Bar dataKey="completed" name="Hoàn thành" stackId="a" fill={C.jade} barSize={16} />
-              <Bar dataKey="open" name="Đang mở" stackId="a" fill={C.sky} />
-              <Bar dataKey="overdue" name="Trong đó quá hạn" fill={C.seal} barSize={16} />
+          <ResponsiveContainer width="100%" height={Math.max(140, d.byDepartment.length * 44 + 24)}>
+            <BarChart data={d.byDepartment} layout="vertical" margin={{ left: 0, right: 16, top: 0, bottom: 0 }} barCategoryGap="28%">
+              <CartesianGrid horizontal={false} {...gridProps} />
+              <XAxis type="number" allowDecimals={false} {...axisProps} />
+              <YAxis type="category" dataKey="name" width={narrow ? 110 : 170} {...axisProps} />
+              <Tooltip {...tooltipProps} />
+              <Bar dataKey="completed" name="Hoàn thành" stackId="a" fill={CHART.done} barSize={14} {...segGap} />
+              <Bar dataKey="open" name="Đang mở" stackId="a" fill={CHART.open} radius={[0, 4, 4, 0]} {...segGap} />
+              <Bar dataKey="overdue" name="Trong đó quá hạn" fill={CHART.danger} barSize={14} radius={[0, 4, 4, 0]} {...segGap} />
             </BarChart>
           </ResponsiveContainer>
+          <ChartLegend items={[{ label: 'Hoàn thành', color: CHART.done }, { label: 'Đang mở', color: CHART.open }, { label: 'Trong đó quá hạn', color: CHART.danger }]} />
         </ChartCard>
-        <ChartCard title="Theo mức độ ưu tiên">
+        <ChartCard title="Theo mức độ ưu tiên" sub="Cột là tổng số việc; phần màu cam là việc còn đang mở">
           <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={d.byPriority} margin={{ right: 16 }}>
-              <CartesianGrid vertical={false} stroke={C.grid} />
-              <XAxis dataKey="name" tick={tick} />
-              <YAxis allowDecimals={false} tick={tick} width={32} />
-              <Tooltip />
-              <Legend />
-              <Bar dataKey="total" name="Tổng" fill={C.ink} radius={[4, 4, 0, 0]} barSize={28} />
-              <Bar dataKey="open" name="Đang mở" fill={C.amber} radius={[4, 4, 0, 0]} barSize={28} />
+            <BarChart data={priorityData} margin={{ right: 8, left: -8, top: 18 }} barCategoryGap="35%">
+              <CartesianGrid vertical={false} {...gridProps} />
+              <XAxis dataKey="name" {...axisProps} />
+              <YAxis allowDecimals={false} {...axisProps} width={36} />
+              <Tooltip {...tooltipProps} />
+              <Bar dataKey="closed" name="Đã đóng" stackId="p" fill={CHART.soft} maxBarSize={24} {...segGap} />
+              <Bar dataKey="open" name="Đang mở" stackId="p" fill={CHART.late} maxBarSize={24} radius={[4, 4, 0, 0]} {...segGap}>
+                <LabelList dataKey="total" position="top" style={{ fontSize: 12, fontWeight: 600, fill: '#2b2f36' }} />
+              </Bar>
             </BarChart>
           </ResponsiveContainer>
+          <ChartLegend items={[{ label: 'Đang mở', color: CHART.late }, { label: 'Đã đóng', color: CHART.soft }]} />
         </ChartCard>
       </div>
     </div>
@@ -207,9 +232,9 @@ function OrgDashboard() {
 
 function MiniStat({ label, value, strong }: { label: string; value: React.ReactNode; strong?: boolean }) {
   return (
-    <div className="rounded-lg border border-line bg-white/60 px-3 py-2.5">
+    <div className="bg-white px-4 py-3">
       <div className="text-xs text-muted">{label}</div>
-      <div className={`text-lg font-semibold tabular ${strong ? 'text-jade' : 'text-lead'}`}>{value}</div>
+      <div className={`mt-0.5 text-lg font-semibold tabular ${strong ? 'text-jade' : 'text-lead'}`}>{value}</div>
     </div>
   );
 }
@@ -234,12 +259,12 @@ function PersonalDashboard() {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Việc cần làm" value={s.todo} onClick={() => nav('/tasks/my?status=TODO')} />
-        <StatCard label="Đang thực hiện" value={s.inProgress} tone="sky" onClick={() => nav('/tasks/my?status=IN_PROGRESS')} />
-        <StatCard label="Quá hạn" value={s.overdue} tone="seal" onClick={() => nav('/tasks/my?overdue=1')} />
-        <StatCard label="Chờ tôi phê duyệt" value={s.waitingMyApproval} tone="amber" onClick={() => nav('/tasks/approval')} />
+        <StatCard icon={ListTodo} label="Việc cần làm" value={s.todo} hint="Chưa bắt đầu" onClick={() => nav('/tasks/my?status=TODO')} />
+        <StatCard icon={CircleDot} label="Đang thực hiện" value={s.inProgress} tone="sky" onClick={() => nav('/tasks/my?status=IN_PROGRESS')} />
+        <StatCard icon={AlertOctagon} label="Quá hạn" value={s.overdue} tone="seal" onClick={() => nav('/tasks/my?overdue=1')} />
+        <StatCard icon={Stamp} label="Chờ tôi phê duyệt" value={s.waitingMyApproval} tone="amber" onClick={() => nav('/tasks/approval')} />
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="card grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-3 lg:grid-cols-6">
         <MiniStat label="Tổng được giao" value={s.total} />
         <MiniStat label="Đang chờ phê duyệt" value={s.pendingApproval} />
         <MiniStat label="Đã hoàn thành" value={s.completed} />

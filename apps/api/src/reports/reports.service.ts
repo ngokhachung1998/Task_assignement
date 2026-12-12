@@ -1,3 +1,4 @@
+import { promises as fs } from 'fs';
 import { Injectable } from '@nestjs/common';
 import { Prisma, TaskStatus } from '@prisma/client';
 import * as ExcelJS from 'exceljs';
@@ -177,6 +178,8 @@ export class ReportsService {
     wb.creator = org.name;
     const s1 = wb.addWorksheet('Tổng hợp');
     s1.addRow([org.name]).font = { bold: true, size: 14 };
+    const info = [org.address && `Địa chỉ: ${org.address}`, org.phone && `Điện thoại: ${org.phone}`, org.taxCode && `Mã số thuế: ${org.taxCode}`, org.email && `Email: ${org.email}`].filter(Boolean).join(' · ');
+    if (info) s1.addRow([info]).font = { size: 9, color: { argb: 'FF5B6675' } };
     s1.addRow(['BÁO CÁO TÌNH HÌNH THỰC HIỆN CÔNG VIỆC']).font = { bold: true, size: 13 };
     s1.addRow([`Thời gian: ${r.rangeLabel}`]);
     s1.addRow([`Người xuất: ${user.fullName} - ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`]);
@@ -224,6 +227,8 @@ export class ReportsService {
     const r = await this.run(user, f);
     if (r.items.length > 3000) throw badRequest('Quá nhiều dòng để xuất PDF (tối đa 3.000). Hãy thu hẹp bộ lọc hoặc xuất Excel.');
     const org = await this.settings.get('org');
+    const lf = this.settings.logoFile();
+    const logo = lf.mime === 'image/webp' ? null : await fs.readFile(lf.file).then((b) => `data:${lf.mime};base64,${b.toString('base64')}`).catch(() => null);
     const fonts = {
       Roboto: {
         normal: Buffer.from(vfs['Roboto-Regular.ttf'], 'base64'),
@@ -241,7 +246,20 @@ export class ReportsService {
       defaultStyle: { font: 'Roboto', fontSize: 8.5 },
       footer: (page: number, count: number) => ({ text: `Trang ${page}/${count}`, alignment: 'right', margin: [0, 8, 28, 0], fontSize: 8, color: '#666' }),
       content: [
-        { text: org.name, bold: true, fontSize: 11, color: '#1F3A5F' },
+        {
+          columns: [
+            ...(logo ? [{ image: logo, width: 40, height: 40 }] : []),
+            {
+              width: '*',
+              margin: [logo ? 8 : 0, 2, 0, 0],
+              stack: [
+                { text: org.name, bold: true, fontSize: 11, color: '#1F3A5F' },
+                ...(org.address ? [{ text: `Địa chỉ: ${org.address}`, fontSize: 8, color: '#555' }] : []),
+                { text: [org.phone && `Điện thoại: ${org.phone}`, org.taxCode && `Mã số thuế: ${org.taxCode}`, org.email && `Email: ${org.email}`].filter(Boolean).join('    '), fontSize: 8, color: '#555' },
+              ],
+            },
+          ],
+        },
         { text: 'BÁO CÁO TÌNH HÌNH THỰC HIỆN CÔNG VIỆC', bold: true, fontSize: 14, alignment: 'center', margin: [0, 10, 0, 2] },
         { text: `Thời gian: ${r.rangeLabel}`, alignment: 'center', margin: [0, 0, 0, 2] },
         { text: `Người xuất: ${user.fullName} - ${new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' })}`, alignment: 'center', color: '#555', margin: [0, 0, 0, 10] },

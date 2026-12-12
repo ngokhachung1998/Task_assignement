@@ -52,8 +52,10 @@ function useOrgRef() {
 }
 
 function UsersTab() {
-  const { me } = useAuth();
+  const { me, can } = useAuth();
   const ref = useOrgRef();
+  const online = useQuery({ queryKey: ['online'], queryFn: () => api.get('/presence/online'), enabled: can(PERM.USER_VIEW_ONLINE), refetchInterval: 60000 });
+  const onlineIds = new Set<string>((online.data?.items ?? []).map((x: any) => x.id));
   const qc = useQueryClient();
   const toast = useToast();
   const [f, setF] = useState({ search: '', departmentId: '', accountStatus: '', role: '', page: 1 });
@@ -116,9 +118,12 @@ function UsersTab() {
               <tr key={u.id}>
                 <td className="td">
                   <div className="flex items-center gap-2">
-                    <Avatar name={u.fullName} size="sm" />
+                    <span className="relative">
+                      <Avatar name={u.fullName} size="sm" />
+                      {onlineIds.has(u.id) && <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-jade ring-2 ring-white" title="Đang trực tuyến" />}
+                    </span>
                     <div>
-                      <div className="font-medium">{u.fullName}</div>
+                      <div className="font-medium">{u.fullName}{onlineIds.has(u.id) && <span className="sr-only"> (đang trực tuyến)</span>}</div>
                       <div className="text-xs text-muted">{u.username}{u.email ? ` · ${u.email}` : ''}</div>
                     </div>
                   </div>
