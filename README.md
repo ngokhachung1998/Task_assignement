@@ -67,17 +67,20 @@ Kiểm thử tích hợp API (tạo cơ sở dữ liệu `tms_test` riêng, 33 k
 cd apps/api && npm run test:e2e
 ```
 
-## Tin nhắn (mã hóa đầu-cuối)
+## Tin nhắn
 
-Mục **Tin nhắn** cho phép nhắn riêng 1-1 và tạo nhóm chat (thêm/mời ra thành viên, đổi tên nhóm, thu hồi tin trong 24 giờ, báo chưa đọc, nhận tin tức thời).
+Mục **Tin nhắn** cho phép nhắn riêng 1-1 và tạo nhóm chat (thêm/mời ra thành viên, đổi tên nhóm, thu hồi tin trong 24 giờ, báo chưa đọc, nhận tin tức thời). Người nhận đọc được tin ngay, không cần mở khóa.
 
-- Nội dung được mã hóa ngay trên trình duyệt (ECDH P-256 + AES-256-GCM). Máy chủ, cơ sở dữ liệu và bản sao lưu chỉ chứa dữ liệu đã mã hóa; không có API hay màn hình nào cho quản trị xem nội dung, phòng chat trả 404 với người không phải thành viên. Nhật ký hệ thống chỉ ghi việc tạo phòng, không ghi nội dung.
-- Khóa riêng của mỗi người được bọc bằng mật khẩu đăng nhập (PBKDF2), nên đăng nhập ở máy khác vẫn đọc được tin cũ. Đổi mật khẩu sẽ tự bọc lại khóa.
-- Khi quản trị đặt lại mật khẩu cho ai đó, người đó nhận khóa mới; tin cũ chỉ đọc lại được khi một thành viên khác trong phòng mở ứng dụng (khóa phòng được chia sẻ lại tự động).
-- Gửi ảnh và tệp: bấm biểu tượng kẹp giấy, kéo thả hoặc dán ảnh vào ô soạn tin (tối đa 10 tệp, mỗi tệp 25 MB, đổi bằng `CHAT_MAX_FILE_MB`). Mỗi tệp được mã hóa bằng khóa riêng trước khi tải lên; máy chủ chỉ lưu dữ liệu đã mã hóa trong `storage/chat`, không biết tên hay loại tệp. Ảnh lớn được thu nhỏ còn cạnh dài 2048px. Thu hồi tin nhắn thì tệp bị xóa khỏi máy chủ.
-- Khi có người rời hoặc bị mời ra khỏi nhóm, khóa nhóm được đổi để người đó không đọc được tin mới.
-- Chạy được cả khi mở trang qua http, nhưng nên bật HTTPS để mật khẩu đăng nhập và mã ứng dụng không bị đọc hoặc sửa trên đường truyền.
-- Giới hạn: người kiểm soát mã nguồn máy chủ vẫn có thể sửa ứng dụng để lấy mật khẩu hoặc khóa; mã hóa này chặn việc đọc qua giao diện quản trị, cơ sở dữ liệu và bản sao lưu. 
+- Quyền riêng tư: chỉ thành viên của cuộc trò chuyện xem được nội dung. Không có API hay màn hình nào cho quản trị viên xem tin nhắn; phòng chat trả 404 với người không phải thành viên. Nhật ký hệ thống chỉ ghi việc tạo phòng và thay đổi thành viên, không ghi nội dung. Thành viên mới vào nhóm chỉ thấy tin từ lúc được thêm.
+- Mã hóa khi lưu: nội dung tin nhắn và tệp đính kèm được máy chủ mã hóa (AES-256-GCM) trước khi ghi vào cơ sở dữ liệu và thư mục `storage/chat`, nên bản sao lưu hoặc ổ đĩa bị lộ riêng lẻ không đọc được. Khóa lấy từ biến `CHAT_ENCRYPTION_KEY` trong `.env`:
+  ```bash
+  openssl rand -hex 32   # dán kết quả vào CHAT_ENCRYPTION_KEY=
+  ```
+  Hãy sao lưu khóa này riêng (không để chung với bản sao lưu dữ liệu). Mất khóa hoặc đổi khóa thì tin nhắn và tệp cũ không đọc được nữa. Nếu để trống, hệ thống dùng khóa suy ra từ `JWT_SECRET` (khi đó đừng đổi `JWT_SECRET`).
+- Giới hạn: người có quyền quản trị máy chủ và nắm khóa trong `.env` về kỹ thuật vẫn giải mã được dữ liệu; mã hóa này chặn việc đọc qua giao diện, cơ sở dữ liệu và bản sao lưu. Nên bật HTTPS để nội dung không bị đọc trên đường truyền.
+- Gửi ảnh và tệp: bấm biểu tượng kẹp giấy, kéo thả hoặc dán ảnh vào ô soạn tin (tối đa 10 tệp, mỗi tệp 25 MB, đổi bằng `CHAT_MAX_FILE_MB`). Ảnh lớn được thu nhỏ còn cạnh dài 2048px. Thu hồi tin nhắn thì nội dung và tệp bị xóa khỏi máy chủ.
+- Gửi công việc vào tin nhắn: trong trang chi tiết công việc, bấm **Gửi vào tin nhắn**, chọn cuộc trò chuyện hoặc người nhận. Người nhận bấm vào thẻ công việc để mở; ai không có quyền xem công việc đó vẫn bị chặn như bình thường.
+- Nâng cấp từ bản mã hóa đầu-cuối cũ: tin nhắn và tệp gửi trước khi nâng cấp được mã hóa bằng khóa riêng trên trình duyệt nên máy chủ không giải mã được; chúng hiển thị là "Tin nhắn cũ (mã hóa đầu-cuối) không còn xem được". Các cuộc trò chuyện, thành viên và tin hệ thống vẫn giữ nguyên.
 
 ## Sao lưu và khôi phục
 

@@ -427,58 +427,73 @@ describe('Người trực tuyến và logo đơn vị', () => {
   });
 });
 
-describe('Tin nhắn mã hóa đầu-cuối', () => {
-  const fakeKey = (keyId: string) => ({ keyId, publicKey: { kty: 'EC', crv: 'P-256', x: 'x', y: 'y' }, wrappedPrivateKey: 'wrapped', salt: 'salt', iv: 'iv' });
-  const wrap = (userId: string, keyId: string) => ({ userId, keyId, wrappedKey: 'bản-mã-khóa', iv: 'iv', ephemeralPublicKey: { kty: 'EC' } });
-  const K = { nam: '11111111-1111-4111-8111-111111111111', linh: '22222222-2222-4222-8222-222222222222', kd: '33333333-3333-4333-8333-333333333333' };
+describe('Tin nhắn nội bộ', () => {
   let direct = '';
   let group = '';
+  const send = (who: string, room: string, body: object) => as(who).post(`/chat/rooms/${room}/messages`, body);
 
-  it('trò chuyện riêng: tạo một lần, máy chủ chỉ lưu bản mã, người ngoài kể cả quản trị viên không xem được', async () => {
-    expect((await as('nv.nam').put('/chat/keys/me', fakeKey(K.nam))).status).toBe(200);
-    expect((await as('nv.linh').put('/chat/keys/me', fakeKey(K.linh))).status).toBe(200);
-    // thiếu khóa cho người nhận -> từ chối
-    const bad = await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.linh']], keys: [wrap(ids['nv.nam'], K.nam)] });
-    expect(bad.status).toBe(409);
-    const r = await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.linh']], keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)] });
+  it('trò chuyện riêng: người nhận đọc được ngay, CSDL chỉ lưu bản mã, người ngoài kể cả quản trị viên không xem được', async () => {
+    const r = await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.linh']] });
     expect(r.status).toBe(201);
     direct = r.body.id;
-    const again = await as('nv.linh').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.nam']], keys: [] });
+    const again = await as('nv.linh').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.nam']] });
     expect(again.body).toEqual({ id: direct, existed: true });
-    const m = await as('nv.nam').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'abc', ciphertext: 'BAN_MA_KHONG_DOC_DUOC' });
+    expect((await send('nv.nam', direct, {})).status).toBe(400);
+    const m = await send('nv.nam', direct, { text: 'BAN_MA chào Linh' });
     expect(m.status).toBe(201);
+    expect(m.body.payload).toEqual({ t: 'BAN_MA chào Linh' });
     const row = await prisma.chatMessage.findUniqueOrThrow({ where: { id: m.body.id } });
-    expect(row.ciphertext).toBe('BAN_MA_KHONG_DOC_DUOC');
-    expect((await as('nv.linh').get(`/chat/rooms/${direct}/messages`)).body).toHaveLength(1);
+    expect(row.body).toMatch(/^v1:/);
+    expect(row.body).not.toContain('chào');
+    const list = await as('nv.linh').get(`/chat/rooms/${direct}/messages`);
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0].payload.t).toBe('BAN_MA chào Linh');
+    expect(list.body[0].body).toBeUndefined();
+    const rooms = await as('nv.linh').get('/chat/rooms');
+    expect(rooms.body.find((x: any) => x.id === direct).lastMessage.payload.t).toBe('BAN_MA chào Linh');
     expect((await as('nv.linh').get('/chat/unread')).body.unread).toBe(1);
     for (const who of ['admin', 'tp.kinhdoanh']) {
       expect((await as(who).get(`/chat/rooms/${direct}`)).status).toBe(404);
       expect((await as(who).get(`/chat/rooms/${direct}/messages`)).status).toBe(404);
+      expect((await send(who, direct, { text: 'x' })).status).toBe(404);
       expect((await as(who).get('/chat/rooms')).body.some((x: any) => x.id === direct)).toBe(false);
     }
     expect((await as('nv.linh').post(`/chat/rooms/${direct}/messages/${m.body.id}/recall`)).status).toBe(403);
     expect((await as('nv.nam').post(`/chat/rooms/${direct}/messages/${m.body.id}/recall`)).status).toBe(200);
-    expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: m.body.id } })).ciphertext).toBeNull();
+    expect((await prisma.chatMessage.findUniqueOrThrow({ where: { id: m.body.id } })).body).toBeNull();
+    expect((await as('nv.linh').get(`/chat/rooms/${direct}/messages`)).body[0].payload).toBeNull();
   });
 
-  it('tệp đính kèm: chỉ lưu dữ liệu đã mã hóa, chỉ thành viên tải được, gửi một lần, thu hồi thì xóa tệp', async () => {
+  it('tin nhắn cũ mã hóa đầu-cuối hiển thị là không còn xem được', async () => {
+    const old = await prisma.chatMessage.create({ data: { roomId: direct, senderId: ids['nv.nam'], legacy: true, createdAt: new Date() } });
+    const got = (await as('nv.linh').get(`/chat/rooms/${direct}/messages`)).body.find((x: any) => x.id === old.id);
+    expect(got).toMatchObject({ legacy: true, payload: null });
+    await prisma.chatMessage.delete({ where: { id: old.id } });
+  });
+
+  it('tệp đính kèm: máy chủ mã hóa khi lưu, chỉ thành viên tải được, gửi một lần, thu hồi thì xóa tệp', async () => {
     const upload = (who: string) => request(http).post(`/api/v1/chat/rooms/${direct}/attachments`).set('Authorization', `Bearer ${tokens[who]}`);
-    const blob = Buffer.from('DU_LIEU_DA_MA_HOA_' + 'x'.repeat(100));
-    const up = await upload('nv.nam').attach('file', blob, 'blob');
+    const blob = Buffer.from('NOI_DUNG_TEP_' + 'x'.repeat(100));
+    const up = await upload('nv.nam').attach('file', blob, 'bao-cao.txt');
     expect(up.status).toBe(201);
     expect(up.body.size).toBe(blob.length);
-    expect((await upload('admin').attach('file', blob, 'blob')).status).toBe(404);
+    expect((await upload('admin').attach('file', blob, 'a.txt')).status).toBe(404);
+    const onDisk = await fs.readFile(path.join(process.env.STORAGE_DIR!, 'chat', direct, `${up.body.id}.enc`));
+    expect(onDisk.includes(Buffer.from('NOI_DUNG_TEP'))).toBe(false);
     const url = `/chat/rooms/${direct}/attachments/${up.body.id}`;
+    const ref = { id: up.body.id, name: 'bao-cao.txt', type: 'text/plain' };
     // chưa gửi: người nhận chưa tải được, người tải lên thì được
     expect((await as('nv.linh').get(url)).status).toBe(404);
     expect((await as('nv.nam').get(url)).status).toBe(200);
     // không gửi được tệp của người khác
-    expect((await as('nv.linh').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'c', attachmentIds: [up.body.id] })).status).toBe(400);
-    const m = await as('nv.nam').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'c', attachmentIds: [up.body.id] });
+    expect((await send('nv.linh', direct, { attachments: [ref] })).status).toBe(400);
+    const m = await send('nv.nam', direct, { attachments: [ref] });
     expect(m.status).toBe(201);
-    expect((await as('nv.nam').post(`/chat/rooms/${direct}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'c', attachmentIds: [up.body.id] })).status).toBe(400);
+    expect(m.body.payload.f).toEqual([{ ...ref, size: blob.length }]);
+    expect((await send('nv.nam', direct, { attachments: [ref] })).status).toBe(400);
     const got = await as('nv.linh').get(url).buffer(true).parse((res, cb) => { const d: Buffer[] = []; res.on('data', (c: Buffer) => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); });
     expect(got.status).toBe(200);
+    expect(got.headers['content-type']).toBe('application/octet-stream');
     expect(Buffer.compare(got.body, blob)).toBe(0);
     for (const who of ['admin', 'tp.kinhdoanh']) expect((await as(who).get(url)).status).toBe(404);
     expect((await as('nv.nam').post(`/chat/rooms/${direct}/messages/${m.body.id}/recall`)).status).toBe(200);
@@ -486,31 +501,37 @@ describe('Tin nhắn mã hóa đầu-cuối', () => {
     expect(await prisma.chatAttachment.count({ where: { id: up.body.id } })).toBe(0);
   });
 
-  it('nhóm: chia sẻ lại khóa cho thành viên mới có khóa, mời ra thì bắt buộc đổi khóa', async () => {
-    const g = await as('nv.nam').post('/chat/rooms', {
-      type: 'GROUP', name: 'Nhóm kinh doanh', memberIds: [ids['nv.linh'], ids['tp.kinhdoanh']], keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)],
-    });
+  it('gửi nhanh công việc: máy chủ lấy thông tin công việc, người nhận vẫn cần quyền xem để mở', async () => {
+    const t = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc gửi qua tin nhắn' }));
+    expect(t.status).toBe(201);
+    const room = (await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.lan']] })).body.id;
+    const m = await send('nv.nam', room, { text: 'Chị xem giúp em', taskId: t.body.id });
+    expect(m.status).toBe(201);
+    expect(m.body.payload.k).toMatchObject({ id: t.body.id, code: t.body.code, title: 'Việc gửi qua tin nhắn', status: 'TODO' });
+    const seen = (await as('nv.lan').get(`/chat/rooms/${room}/messages`)).body.at(-1);
+    expect(seen.payload.k.code).toBe(t.body.code);
+    // người nhận ở phòng khác không có quyền xem công việc: mở ra vẫn bị chặn
+    expect((await as('nv.lan').get(`/tasks/${t.body.id}`)).status).toBe(404);
+    // không gửi được công việc mình không có quyền xem
+    expect((await send('nv.lan', room, { taskId: t.body.id })).status).toBe(404);
+  });
+
+  it('nhóm: thành viên đọc được ngay, thành viên mới chỉ thấy tin từ lúc vào, người bị mời ra không truy cập được', async () => {
+    const g = await as('nv.nam').post('/chat/rooms', { type: 'GROUP', name: 'Nhóm kinh doanh', memberIds: [ids['nv.linh']] });
     expect(g.status).toBe(201);
     group = g.body.id;
-    expect((await as('tp.kinhdoanh').put('/chat/keys/me', fakeKey(K.kd))).status).toBe(200);
-    const req = await as('nv.linh').get(`/chat/rooms/${group}/key-requests`);
-    expect(req.body).toEqual([expect.objectContaining({ userId: ids['tp.kinhdoanh'], version: 1 })]);
-    const share = await as('nv.linh').post(`/chat/rooms/${group}/keys`, { keys: [{ ...wrap(ids['tp.kinhdoanh'], K.kd), version: 1 }] });
-    expect(share.body.saved).toBe(1);
-    expect((await as('nv.linh').get(`/chat/rooms/${group}/key-requests`)).body).toHaveLength(0);
+    expect((await send('nv.nam', group, { text: 'trước khi thêm' })).status).toBe(201);
+    expect((await as('nv.linh').post(`/chat/rooms/${group}/members`, { userIds: [ids['tp.kinhdoanh']] })).status).toBe(201);
+    const kd = (await as('tp.kinhdoanh').get(`/chat/rooms/${group}/messages`)).body;
+    expect(kd.some((x: any) => x.payload?.t === 'trước khi thêm')).toBe(false);
+    expect((await send('nv.linh', group, { text: 'sau khi thêm' })).status).toBe(201);
+    const kd2 = (await as('tp.kinhdoanh').get(`/chat/rooms/${group}/messages`)).body;
+    expect(kd2.some((x: any) => x.payload?.t === 'sau khi thêm')).toBe(true);
 
     expect((await as('nv.linh').del(`/chat/rooms/${group}/members/${ids['tp.kinhdoanh']}`)).status).toBe(403);
     expect((await as('nv.nam').del(`/chat/rooms/${group}/members/${ids['tp.kinhdoanh']}`)).status).toBe(200);
-    const blocked = await as('nv.nam').post(`/chat/rooms/${group}/messages`, { keyVersion: 1, iv: 'a', ciphertext: 'x' });
-    expect(blocked.status).toBe(409);
-    const rot = await as('nv.linh').post(`/chat/rooms/${group}/rotate`, { version: 2, keys: [wrap(ids['nv.nam'], K.nam), wrap(ids['nv.linh'], K.linh)] });
-    expect(rot.status).toBe(200);
-    expect((await as('nv.nam').post(`/chat/rooms/${group}/messages`, { keyVersion: 2, iv: 'a', ciphertext: 'x' })).status).toBe(201);
     expect((await as('tp.kinhdoanh').get(`/chat/rooms/${group}/messages`)).status).toBe(404);
-    // đổi cặp khóa (quên mật khẩu): khóa phòng cũ bị xóa, chờ thành viên khác chia sẻ lại
-    await as('nv.linh').put('/chat/keys/me', fakeKey('44444444-4444-4444-8444-444444444444'));
-    const need = await as('nv.nam').get(`/chat/rooms/${group}/key-requests`);
-    expect(need.body.filter((x: any) => x.userId === ids['nv.linh']).map((x: any) => x.version).sort()).toEqual([1, 2]);
+    expect((await send('nv.nam', group, { text: 'tiếp tục' })).status).toBe(201);
   });
 
   it('nhật ký hệ thống không chứa nội dung tin nhắn', async () => {

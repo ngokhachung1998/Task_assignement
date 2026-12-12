@@ -1,10 +1,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  ArrowLeftRight, Ban, Check, CheckCircle2, Download, Eye, EyeOff, FileText, Loader2, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
+  ArrowLeftRight, Ban, Check, CheckCircle2, Download, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { ShareTaskDialog } from '../components/ShareTaskDialog';
 import { Avatar, Empty, ErrorBox, Field, Modal, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
 import { api, downloadFile } from '../lib/api';
 import { ACTION_LABEL, fDate, fDateTime, fRelative, fSize, STATUS } from '../lib/format';
@@ -514,6 +515,7 @@ function ActionsCard({ t, goTab }: { t: any; goTab: (k: TabKey) => void }) {
   const nav = useNavigate();
   const toast = useToast();
   const [dlg, setDlg] = useState<string | null>(null);
+  const [share, setShare] = useState(false);
   const can = t.can;
   const done = (msg: string) => (r: any) => {
     qc.setQueryData(['task', t.id], r);
@@ -565,7 +567,9 @@ function ActionsCard({ t, goTab }: { t: any; goTab: (k: TabKey) => void }) {
         <button className="btn-ghost" onClick={async () => { await (t.myRoles.isWatcher ? api.del(`/tasks/${t.id}/watch`) : api.post(`/tasks/${t.id}/watch`)); qc.invalidateQueries({ queryKey: ['task', t.id] }); }}>
           {t.myRoles.isWatcher ? <><EyeOff className="size-4" /> Bỏ theo dõi</> : <><Eye className="size-4" /> Theo dõi</>}
         </button>
+        <button className="btn-ghost" onClick={() => setShare(true)}><MessageCircle className="size-4" /> Gửi vào tin nhắn</button>
         {!any && <p className="text-center text-xs text-muted">Bạn chỉ có quyền xem công việc này.</p>}
+        {share && <ShareTaskDialog task={{ id: t.id, code: t.code, title: t.title, status: t.status, dueAt: t.dueAt }} onClose={() => setShare(false)} />}
       </div>
 
       <SubmitDialog open={dlg === 'submit'} onClose={() => setDlg(null)} t={t} onDone={done('Đã gửi kết quả chờ phê duyệt')} />

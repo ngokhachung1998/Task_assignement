@@ -300,8 +300,8 @@ export function UserPicker({
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const h = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
+    document.addEventListener('click', h);
+    return () => document.removeEventListener('click', h);
   }, []);
   const byId = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').toLowerCase();
