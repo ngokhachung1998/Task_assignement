@@ -64,6 +64,7 @@ export function CustomerDialog({ open, onClose, customer, initial, onSaved, extr
           ? await api.post('/customers/create-and-assign', { ...body, ...extraBody })
           : await api.post('/customers', body);
       qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['task-types'] });
       qc.invalidateQueries({ queryKey: ['customer-suggestions'] });
       qc.invalidateQueries({ queryKey: ['tasks'] });
       toast(customer ? 'Đã lưu khách hàng' : extraBody ? `Đã thêm khách hàng và gán ${r.updated} công việc` : 'Đã thêm khách hàng');
@@ -112,7 +113,7 @@ export function CustomerDialog({ open, onClose, customer, initial, onSaved, extr
           <legend className="px-1 text-sm font-semibold text-ink">Mẫu đơn hàng</legend>
           <p className="mb-3 text-sm text-muted">Khi giao việc và chọn khách hàng này, hệ thống tự điền tên "Đơn hàng {f.code || 'MÃ'} ngày", loại công việc và người phụ trách dưới đây.</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Loại công việc" hint="Bỏ trống: dùng loại có tên Sản xuất">
+            <Field label="Loại công việc" hint="Bỏ trống: dùng loại có tên chứa Sản xuất">
               <select className="input" value={f.defaultTaskTypeId} onChange={(e) => set('defaultTaskTypeId', e.target.value)}>
                 <option value="">— Tự động —</option>
                 {ref.types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}

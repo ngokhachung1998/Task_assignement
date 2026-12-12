@@ -96,6 +96,7 @@ function ProductDialog({ edit, onClose, parents }: { edit: Edit; onClose: () => 
       if (edit?.product) await api.put(`/products/${edit.product.id}`, body);
       else await api.post('/products', body);
       qc.invalidateQueries({ queryKey: ['products'] });
+      qc.invalidateQueries({ queryKey: ['task-types'] });
       toast('Đã lưu hàng hóa');
       onClose();
     } catch (e) {

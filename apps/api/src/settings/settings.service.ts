@@ -154,6 +154,27 @@ export class SettingsService {
     return next as SettingsShape[K];
   }
 
+  /**
+   * Loại công việc sản xuất (được chọn khách hàng, hàng hóa khi giao việc) gồm:
+   *  - loại tích trong cấu hình "Đơn hàng và xuất hóa đơn"
+   *  - loại có hàng chính đang dùng (Cấu hình > Hàng hóa và phụ kiện)
+   *  - loại được chọn trong mẫu đơn hàng của khách hàng
+   *  - loại có tên chứa "Sản xuất" (ví dụ "Kinh doanh/Sản xuất")
+   */
+  async productionTypeIds(): Promise<Set<string>> {
+    const cfg = await this.get('orders');
+    const [types, products, customers] = await Promise.all([
+      this.prisma.taskType.findMany({ select: { id: true, name: true } }),
+      this.prisma.product.findMany({ where: { parentId: null, isActive: true }, select: { taskTypeIds: true } }),
+      this.prisma.customer.findMany({ where: { isActive: true, defaultTaskTypeId: { not: null } }, select: { defaultTaskTypeId: true } }),
+    ]);
+    const ids = new Set<string>(cfg.productionTaskTypeIds ?? []);
+    for (const p of products) for (const id of p.taskTypeIds) ids.add(id);
+    for (const c of customers) ids.add(c.defaultTaskTypeId!);
+    for (const t of types) if (normalizeName(t.name).includes('san xuat')) ids.add(t.id);
+    return ids;
+  }
+
   async smtpReady() {
     const s = await this.get('smtp');
     return s.enabled && !!s.host && !!s.fromEmail;
@@ -178,12 +199,4 @@ export class SettingsService {
   }
 }
 
-/**
- * Loại công việc sản xuất (đơn hàng): theo cấu hình "orders.productionTaskTypeIds";
- * chưa cấu hình thì là loại có tên bắt đầu bằng "Sản xuất".
- */
-export function isProductionType(cfg: SettingsShape['orders'], type: { id: string; name: string }) {
-  if (cfg.productionTaskTypeIds?.length) return cfg.productionTaskTypeIds.includes(type.id);
-  const n = type.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
-  return n.startsWith('san xuat');
-}
+export const normalizeName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase();

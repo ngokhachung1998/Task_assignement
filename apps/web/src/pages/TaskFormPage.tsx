@@ -161,7 +161,7 @@ export function TaskFormPage() {
     }
     const title = orderTitle(c.code);
     if (!f.title.trim() || f.title === autoTitle) { set('title', title); setAutoTitle(title); }
-    const typeId = c.defaultTaskTypeId ?? ref.types.find((t: any) => plain(t.name) === 'san xuat' || plain(t.name).startsWith('san xuat'))?.id;
+    const typeId = c.defaultTaskTypeId ?? (ref.types.find((t: any) => plain(t.name).includes('san xuat')) ?? ref.types.find((t: any) => t.isProduction))?.id;
     if (typeId && ref.types.some((t: any) => t.id === typeId)) set('taskTypeId', typeId);
     if (c.defaultOwnerId) {
       setKind('USER');
@@ -272,7 +272,7 @@ export function TaskFormPage() {
           </select>
         </Field>
         {isProduction && !existing.data?.parentTaskId && (
-          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? 'Sau khi sản xuất xong, đơn tự chuyển phòng kế toán để xuất hóa đơn' : 'Bỏ trống nếu không phải đơn hàng'}>
+          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? 'Sản xuất xong, bấm Chuyển kế toán ở trang đơn để xuất hóa đơn' : 'Bỏ trống nếu không phải đơn hàng'}>
             <div className="flex gap-2">
               <select className="input" value={customerId} onChange={(e) => applyCustomer(e.target.value)} aria-label="Khách hàng">
                 <option value="">— Không phải đơn hàng —</option>
