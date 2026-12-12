@@ -28,7 +28,7 @@ export interface ReportFilter {
   status?: TaskStatus;
   priorityId?: string;
   timeliness?: 'onTime' | 'late' | 'overdue';
-  groupBy?: 'employee' | 'department' | 'taskType' | 'assigner' | 'priority' | 'status';
+  groupBy?: 'employee' | 'department' | 'taskType' | 'taskGroup' | 'assigner' | 'priority' | 'status';
 }
 
 const fmt = (d?: Date | null) => (d ? d.toLocaleDateString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' }) : '');
@@ -66,7 +66,7 @@ export class ReportsService {
     if (f.departmentId) and.push({ departmentId: f.departmentId });
     if (f.assigneeId) and.push({ participants: { some: { userId: f.assigneeId, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
     if (f.assignerId) and.push({ assignerId: f.assignerId });
-    if (f.taskTypeId) and.push({ taskTypeId: f.taskTypeId });
+    if (f.taskTypeId) and.push({ OR: [{ taskTypeId: f.taskTypeId }, { taskType: { parentId: f.taskTypeId } }] });
     if (f.status) and.push({ status: f.status });
     if (f.priorityId) and.push({ priorityId: f.priorityId });
     if (f.timeliness === 'overdue') and.push({ status: { in: OPEN_STATUSES }, dueAt: { lt: new Date() } });
@@ -79,7 +79,7 @@ export class ReportsService {
       where: await this.where(user, f),
       select: {
         id: true, code: true, title: true, status: true, assignedAt: true, dueAt: true, completedAt: true, progressPercent: true, isRework: true,
-        taskType: { select: { id: true, name: true } },
+        taskType: { select: { id: true, name: true, parent: { select: { id: true, name: true } } } },
         priority: { select: { id: true, name: true } },
         department: { select: { id: true, name: true } },
         assigner: { select: { id: true, fullName: true } },
@@ -113,7 +113,8 @@ export class ReportsService {
     const keyOf = (i: (typeof items)[number]): [string, string] => {
       switch (groupBy) {
         case 'department': return [i.department?.id ?? '-', i.department?.name ?? 'Chưa phân phòng ban'];
-        case 'taskType': return [i.taskType.id, i.taskType.name];
+        case 'taskType': return [i.taskType.id, i.taskType.parent ? `${i.taskType.parent.name} / ${i.taskType.name}` : i.taskType.name];
+        case 'taskGroup': return [i.taskType.parent?.id ?? i.taskType.id, i.taskType.parent?.name ?? i.taskType.name];
         case 'assigner': return [i.assigner.id, i.assigner.fullName];
         case 'priority': return [i.priority.id, i.priority.name];
         case 'status': return [i.status, STATUS_LABEL[i.status]];
@@ -213,7 +214,7 @@ export class ReportsService {
     s2.getRow(1).font = { bold: true };
     for (const i of r.items)
       s2.addRow({
-        code: i.code, title: i.title, type: i.taskType.name, dept: i.department?.name ?? '', assigner: i.assigner.fullName, owner: i.owner?.fullName ?? '',
+        code: i.code, title: i.title, type: i.taskType.parent ? `${i.taskType.parent.name} / ${i.taskType.name}` : i.taskType.name, dept: i.department?.name ?? '', assigner: i.assigner.fullName, owner: i.owner?.fullName ?? '',
         priority: i.priority.name, status: STATUS_LABEL[i.status], progress: i.progressPercent,
         assignedAt: fmt(i.assignedAt), dueAt: fmt(i.dueAt), completedAt: fmt(i.completedAt),
         eval: i.onTime === true ? 'Đúng hạn' : i.onTime === false ? 'Trễ hạn' : i.overdue ? 'Quá hạn' : '',

@@ -35,6 +35,9 @@ class TaskTypeDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => FieldDto) fields: FieldDto[];
   @IsArray() @ValidateNested({ each: true }) @Type(() => RequiredDocDto) requiredDocuments: RequiredDocDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) reminderDays?: number[];
+  @IsOptional() @IsUUID() parentId?: string | null;
+  @IsOptional() @IsInt() @Min(0) @Max(9999) sortOrder?: number;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @IsUUID('4', { each: true }) departmentIds?: string[];
 }
 class PriorityDto {
   @IsString() @Matches(/^[A-Z0-9_]+$/) code: string;
@@ -65,9 +68,11 @@ export class TaskConfigController {
   @Get('task-types')
   async taskTypes(@Query('all') all?: string) {
     const types = await this.prisma.taskType.findMany({
-      where: all === '1' ? {} : { isActive: true },
-      orderBy: { name: 'asc' },
+      where: all === '1' ? {} : { isActive: true, OR: [{ parentId: null }, { parent: { isActive: true } }] },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: {
+        departments: { select: { departmentId: true } },
+        children: { where: { isActive: true }, select: { id: true } },
         fields: { orderBy: { sortOrder: 'asc' } },
         requiredDocuments: true,
         workflow: { include: { steps: { orderBy: { stepOrder: 'asc' } } } },
@@ -76,7 +81,24 @@ export class TaskConfigController {
     });
     const reminders = await this.prisma.reminderSetting.findMany({ where: { scope: 'TASK_TYPE' } });
     const rm = new Map(reminders.map((r) => [r.scopeId, r.offsetsMinutes.map((m) => m / 1440)]));
-    return types.map((t) => ({ ...t, reminderDays: rm.get(t.id) ?? null }));
+    // selectable: dùng được khi giao việc (loại chi tiết, hoặc nhóm chưa có loại con đang dùng)
+    return types.map(({ departments, children, ...t }) => ({
+      ...t,
+      departmentIds: departments.map((d) => d.departmentId),
+      childCount: children.length,
+      selectable: t.isActive && children.length === 0,
+      reminderDays: rm.get(t.id) ?? null,
+    }));
+  }
+
+  /** Kiểm tra cây 2 cấp: nhóm cha phải là nhóm gốc; loại đã có loại con thì không được làm loại con */
+  private async checkParent(id: string | null, parentId: string | null | undefined) {
+    if (!parentId) return;
+    if (parentId === id) throw badRequest('Loại công việc không thể là nhóm cha của chính nó');
+    const parent = await this.prisma.taskType.findUnique({ where: { id: parentId } });
+    if (!parent) throw badRequest('Không tìm thấy nhóm cha');
+    if (parent.parentId) throw badRequest('Chỉ hỗ trợ 2 cấp: nhóm cha phải là nhóm gốc');
+    if (id && (await this.prisma.taskType.count({ where: { parentId: id } }))) throw badRequest('Loại này đang có loại con nên không thể chuyển thành loại con');
   }
 
   private async saveTypeChildren(tx: Prisma.TransactionClient, id: string, dto: TaskTypeDto) {
@@ -88,6 +110,10 @@ export class TaskConfigController {
       data: dto.fields.map((f, i) => ({ taskTypeId: id, fieldKey: f.fieldKey, label: f.label, fieldType: f.fieldType, isRequired: f.isRequired, options: f.options ?? undefined, sortOrder: i })),
     });
     await tx.taskTypeRequiredDocument.createMany({ data: dto.requiredDocuments.map((d) => ({ taskTypeId: id, ...d })) });
+    if (dto.departmentIds) {
+      await tx.taskTypeDepartment.deleteMany({ where: { taskTypeId: id } });
+      await tx.taskTypeDepartment.createMany({ data: [...new Set(dto.departmentIds)].map((departmentId) => ({ taskTypeId: id, departmentId })) });
+    }
     await tx.reminderSetting.deleteMany({ where: { scope: 'TASK_TYPE', scopeId: id } });
     if (dto.reminderDays?.length)
       await tx.reminderSetting.create({ data: { scope: 'TASK_TYPE', scopeId: id, offsetsMinutes: dto.reminderDays.map((d) => d * 1440) } });
@@ -96,8 +122,10 @@ export class TaskConfigController {
   @RequirePermission(P.TASKTYPE_MANAGE)
   @Post('task-types')
   async createType(@Body() dto: TaskTypeDto, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
+    await this.checkParent(null, dto.parentId);
+    if (await this.prisma.taskType.findUnique({ where: { code: dto.code } })) throw conflict('Mã loại công việc đã tồn tại', 'DUPLICATE');
     const t = await this.prisma.$transaction(async (tx) => {
-      const { fields, requiredDocuments, reminderDays, ...rest } = dto;
+      const { fields, requiredDocuments, reminderDays, departmentIds, ...rest } = dto;
       const t = await tx.taskType.create({ data: rest });
       await this.saveTypeChildren(tx, t.id, dto);
       return t;
@@ -111,8 +139,10 @@ export class TaskConfigController {
   async updateType(@Param('id', ParseUUIDPipe) id: string, @Body() dto: TaskTypeDto, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
     const before = await this.prisma.taskType.findUnique({ where: { id }, include: { fields: true, requiredDocuments: true } });
     if (!before) throw notFound('Không tìm thấy loại công việc');
+    if (dto.code !== before.code) throw badRequest('Mã loại công việc không đổi được sau khi tạo (để giữ đúng dữ liệu và báo cáo cũ)');
+    await this.checkParent(id, dto.parentId);
     const t = await this.prisma.$transaction(async (tx) => {
-      const { fields, requiredDocuments, reminderDays, ...rest } = dto;
+      const { fields, requiredDocuments, reminderDays, departmentIds, code, ...rest } = dto;
       const t = await tx.taskType.update({ where: { id }, data: rest });
       await this.saveTypeChildren(tx, id, dto);
       return t;
@@ -126,6 +156,7 @@ export class TaskConfigController {
   async deleteType(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
     const n = await this.prisma.task.count({ where: { taskTypeId: id } });
     if (n) throw conflict('Loại công việc đã được sử dụng. Hãy chuyển sang "Ngừng sử dụng" thay vì xóa.', 'IN_USE');
+    if (await this.prisma.taskType.count({ where: { parentId: id } })) throw conflict('Nhóm này còn loại con. Hãy xóa hoặc chuyển các loại con trước, hoặc chuyển nhóm sang "Ngừng sử dụng".', 'HAS_CHILDREN');
     await this.prisma.taskType.delete({ where: { id } });
     await this.audit.log({ actorId: u.id, action: 'task_type.delete', entityType: 'task_type', entityId: id, meta });
     return { ok: true };

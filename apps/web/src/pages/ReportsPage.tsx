@@ -7,11 +7,12 @@ import { axisProps, CHART, ChartLegend, gridProps, segGap, tooltipProps } from '
 import { ErrorBox, Field, PageHeader, Spinner, StatCard, StatusBadge, Tabs, useToast } from '../components/ui';
 import { api, downloadFile, qs } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { TypeFilterOptions } from '../lib/taskTypes';
 import { fDate, STATUS } from '../lib/format';
 import { PERM, TaskStatus, UserLite } from '../lib/types';
 import { useRefData } from './TaskListPage';
 
-const GROUPS = { employee: 'Nhân viên', department: 'Phòng ban', taskType: 'Loại công việc', assigner: 'Người giao', priority: 'Mức ưu tiên', status: 'Trạng thái' } as const;
+const GROUPS = { employee: 'Nhân viên', department: 'Phòng ban', taskGroup: 'Nhóm công việc', taskType: 'Loại công việc', assigner: 'Người giao', priority: 'Mức ưu tiên', status: 'Trạng thái' } as const;
 const PERIODS = { day: 'Hôm nay', week: 'Tuần này', month: 'Tháng này', quarter: 'Quý này', year: 'Năm nay', custom: 'Tùy chọn', all: 'Toàn bộ' } as const;
 
 type Filter = {
@@ -107,7 +108,7 @@ function TaskReport() {
         <Field label="Loại công việc">
           <select className="input" value={f.taskTypeId} onChange={(e) => set('taskTypeId', e.target.value)}>
             <option value="">Tất cả</option>
-            {ref.types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            <TypeFilterOptions types={ref.types} />
           </select>
         </Field>
         <Field label="Trạng thái">

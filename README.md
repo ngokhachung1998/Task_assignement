@@ -14,6 +14,7 @@
 - Ba vai trò mặc định (Quản trị viên, Lãnh đạo/Quản lý, Nhân viên); có thể tạo vai trò mới và phân quyền chi tiết. Trưởng phòng quản lý cả các phòng trực thuộc.
 - Giao việc cho cá nhân, nhiều người, phòng ban hoặc nhóm (giao chung hoặc tách thành công việc riêng cho từng người). Người chịu trách nhiệm chính, phối hợp, giám sát, phê duyệt, theo dõi. Chuyển giao có lý do.
 - Quy trình trạng thái: Việc cần làm → Đang thực hiện → Chờ phê duyệt → Hoàn thành; từ chối nghiệm thu bắt buộc ghi lý do và đưa về Đang thực hiện; tạm dừng, hủy, mở lại. Chỉ người phê duyệt được hoàn thành công việc. Hỗ trợ phê duyệt nhiều cấp.
+- Phân loại công việc 2 cấp: nhóm (Sản xuất, Mua sắm, Chứng từ – Hồ sơ, Họp – Làm việc, Hỗ trợ khách hàng, Kỹ thuật – Công nghệ, Hành chính – Nhân sự, Tài chính – Kế toán, Kinh doanh, Kế hoạch – Báo cáo) và loại chi tiết trong từng nhóm, có sẵn khi cài mới và sửa được trong Cấu hình hệ thống. Mã không đổi được sau khi tạo; loại đã dùng chỉ ngừng sử dụng, không xóa. Lọc và báo cáo theo nhóm gồm cả loại con; loại gắn với phòng ban được gợi ý đầu tiên khi giao việc.
 - Loại công việc cấu hình được: trường thông tin riêng, tài liệu bắt buộc phải nộp trước khi gửi duyệt, quy trình phê duyệt, lịch nhắc hạn.
 - Tài liệu đính kèm có phiên bản, xem trước, kiểm tra định dạng thật của tệp, phân quyền tải xuống.
 - Báo cáo tiến độ 0 đến 100% có lịch sử, trao đổi và trả lời bình luận, ghi chú nội bộ chỉ người giao thấy.

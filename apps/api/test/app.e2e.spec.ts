@@ -38,6 +38,13 @@ beforeAll(async () => {
   process.env.STORAGE_DIR = await fs.mkdtemp(path.join(os.tmpdir(), 'tms-storage-'));
   await seedBase();
   await seedDemo();
+  // Loại công việc dùng riêng cho kiểm thử (một cấp, có báo cáo bắt buộc, phê duyệt hai cấp)
+  const wf = Object.fromEntries((await prisma.approvalWorkflow.findMany()).map((w) => [w.name, w.id]));
+  await prisma.taskType.create({ data: { code: 'THUONG_XUYEN', name: 'Công việc thường xuyên', workflowId: wf['Người giao việc phê duyệt'] } });
+  await prisma.taskType.create({
+    data: { code: 'CAN_BAO_CAO', name: 'Công việc cần báo cáo', requiresProgressReport: true, workflowId: wf['Người giao việc phê duyệt'], requiredDocuments: { create: [{ category: 'ACCEPTANCE', name: 'Báo cáo kết quả thực hiện', isRequired: true }] } },
+  });
+  await prisma.taskType.create({ data: { code: 'DUYET_NHIEU_CAP', name: 'Công việc cần phê duyệt nhiều cấp', workflowId: wf['Hai cấp: trưởng phòng và người giao'] } });
   // tài khoản admin seed bắt buộc đổi mật khẩu nhưng vẫn đăng nhập được
   app = await createApp();
   await app.init();
@@ -46,7 +53,8 @@ beforeAll(async () => {
   for (const u of ['giamdoc', 'tp.kinhdoanh', 'tp.ketoan', 'nv.nam', 'nv.linh', 'nv.lan']) tokens[u] = await login(u);
   for (const u of await prisma.user.findMany()) ids[u.username] = u.id;
   for (const d of await prisma.department.findMany()) ids[d.code] = d.id;
-  for (const t of await prisma.taskType.findMany()) ids[t.code] = t.id;
+  for (const t of await prisma.taskType.findMany()) ids[`type:${t.code}`] = t.id;
+  for (const c of ['THUONG_XUYEN', 'CAN_BAO_CAO', 'DUYET_NHIEU_CAP']) ids[c] = ids[`type:${c}`];
   for (const p of await prisma.priority.findMany()) ids[p.code] = p.id;
 });
 
@@ -424,6 +432,43 @@ describe('Người trực tuyến và logo đơn vị', () => {
     expect((await as('nv.nam').del('/avatars/me')).status).toBe(200);
     expect((await request(http).get(`/api/v1/avatars/${ids['nv.nam']}`)).status).toBe(404);
     expect((await request(http).get('/api/v1/avatars/..%2F..%2Fetc')).status).toBe(404);
+  });
+});
+
+describe('Nhóm và loại công việc 2 cấp', () => {
+  const base = { requiresProgressReport: false, isRecurring: false, allowCustomApprover: true, isActive: true, fields: [], requiredDocuments: [] };
+  it('có sẵn 10 nhóm mặc định kèm loại con; chỉ chọn được loại chi tiết; lọc theo nhóm gồm cả loại con', async () => {
+    const all = (await as('admin').get('/config/task-types?all=1')).body as any[];
+    const groups = all.filter((t) => !t.parentId && ['SX', 'MS', 'CT', 'HOP', 'HTKH', 'KT', 'HCNS', 'TC', 'KD', 'KH'].includes(t.code));
+    expect(groups).toHaveLength(10);
+    const kd = all.find((t) => t.code === 'KD');
+    expect(kd.selectable).toBe(false);
+    expect(all.find((t) => t.code === 'KD_BG').parentId).toBe(kd.id);
+    // giao việc vào nhóm có loại con -> từ chối
+    const task = baseTask({ title: 'Báo giá khách A', targets: [{ type: 'USER', id: ids['nv.nam'] }] });
+    expect((await as('tp.kinhdoanh').post('/tasks', { ...task, taskTypeId: kd.id })).status).toBe(400);
+    const ok = await as('tp.kinhdoanh').post('/tasks', { ...task, taskTypeId: ids['type:KD_BG'] });
+    expect(ok.status).toBe(201);
+    const byGroup = await as('tp.kinhdoanh').get(`/tasks?view=created&taskTypeId=${kd.id}`);
+    expect(byGroup.body.items.some((t: any) => t.title === 'Báo giá khách A')).toBe(true);
+    const rep = await as('admin').get('/reports/tasks?groupBy=taskGroup');
+    expect(rep.status).toBe(200);
+    expect(JSON.stringify(rep.body)).toContain('Kinh doanh');
+  });
+
+  it('mã không đổi được; tối đa 2 cấp; nhóm còn loại con hoặc loại đã dùng thì không xóa được; ngừng dùng nhóm ẩn cả loại con', async () => {
+    const g = await as('admin').post('/config/task-types', { ...base, code: 'NHOM_THU', name: 'Nhóm thử' });
+    expect(g.status).toBe(201);
+    const c = await as('admin').post('/config/task-types', { ...base, code: 'NHOM_THU_CON', name: 'Loại con', parentId: g.body.id, departmentIds: [ids.KD] });
+    expect(c.status).toBe(201);
+    expect((await as('admin').post('/config/task-types', { ...base, code: 'CHAU', name: 'Cấp 3', parentId: c.body.id })).status).toBe(400);
+    expect((await as('admin').put(`/config/task-types/${c.body.id}`, { ...base, code: 'DOI_MA', name: 'Loại con', parentId: g.body.id })).status).toBe(400);
+    expect((await as('admin').del(`/config/task-types/${g.body.id}`)).status).toBe(409);
+    const list = (await as('nv.nam').get('/config/task-types')).body as any[];
+    expect(list.find((t) => t.id === c.body.id).departmentIds).toEqual([ids.KD]);
+    expect((await as('admin').put(`/config/task-types/${g.body.id}`, { ...base, code: 'NHOM_THU', name: 'Nhóm thử', isActive: false })).status).toBe(200);
+    const after = (await as('nv.nam').get('/config/task-types')).body as any[];
+    expect(after.some((t) => t.id === c.body.id || t.id === g.body.id)).toBe(false);
   });
 });
 

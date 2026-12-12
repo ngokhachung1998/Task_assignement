@@ -6,6 +6,7 @@ import { Avatar, Empty, ErrorBox, PageHeader, Pagination, PriorityTag, Progress,
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fDue, STATUS } from '../lib/format';
+import { TypeFilterOptions, typeLabel } from '../lib/taskTypes';
 import { Paged, PERM, TaskListItem, TaskStatus } from '../lib/types';
 
 const VIEWS = {
@@ -92,7 +93,7 @@ export function TaskListPage() {
             </select>
             <select className="input" value={sp.get('taskTypeId') ?? ''} onChange={(e) => set('taskTypeId', e.target.value || undefined)} aria-label="Loại công việc">
               <option value="">Mọi loại công việc</option>
-              {ref.types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+              <TypeFilterOptions types={ref.types} />
             </select>
             <select className="input" value={sp.get('departmentId') ?? ''} onChange={(e) => set('departmentId', e.target.value || undefined)} aria-label="Phòng ban">
               <option value="">Mọi phòng ban</option>
@@ -143,7 +144,7 @@ export function TaskListPage() {
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
                             <span className="tabular">{t.code}</span>
                             <PriorityTag p={t.priority} />
-                            <span>{t.taskType.name}</span>
+                            <span>{typeLabel(ref.types, t.taskType.id) || t.taskType.name}</span>
                             {t._count.comments > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare className="size-3" />{t._count.comments}</span>}
                             {t._count.documents > 0 && <span className="inline-flex items-center gap-0.5"><Paperclip className="size-3" />{t._count.documents}</span>}
                           </div>

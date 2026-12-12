@@ -21,7 +21,7 @@ class ReportQuery {
   @IsOptional() @IsEnum(TaskStatus) status?: TaskStatus;
   @IsOptional() @IsUUID() priorityId?: string;
   @IsOptional() @IsIn(['onTime', 'late', 'overdue']) timeliness?: 'onTime' | 'late' | 'overdue';
-  @IsOptional() @IsIn(['employee', 'department', 'taskType', 'assigner', 'priority', 'status']) groupBy?: 'employee' | 'department' | 'taskType' | 'assigner' | 'priority' | 'status';
+  @IsOptional() @IsIn(['employee', 'department', 'taskType', 'taskGroup', 'assigner', 'priority', 'status']) groupBy?: 'employee' | 'department' | 'taskType' | 'taskGroup' | 'assigner' | 'priority' | 'status';
   @IsOptional() @IsIn(['xlsx', 'pdf']) format?: 'xlsx' | 'pdf';
 }
 

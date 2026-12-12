@@ -7,6 +7,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fSize, toLocalInput } from '../lib/format';
 import type { UserLite } from '../lib/types';
+import { TypeOptions, typeLabel } from '../lib/taskTypes';
 import { useRefData } from './TaskListPage';
 
 type TargetKind = 'USER' | 'DEPARTMENT' | 'TEAM';
@@ -58,7 +59,6 @@ export function TaskFormPage() {
 
   useEffect(() => {
     if (!editing && ref.priorities.length && !f.priorityId) set('priorityId', ref.priorities.find((p: any) => p.code === 'NORMAL')?.id ?? ref.priorities[0].id);
-    if (!editing && ref.types.length && !f.taskTypeId) set('taskTypeId', ref.types[0].id);
   }, [ref.priorities, ref.types]); // eslint-disable-line
 
   useEffect(() => {
@@ -153,7 +153,14 @@ export function TaskFormPage() {
         </Field>
         <Field label="Loại công việc" required hint={type?.description}>
           <select className="input" value={f.taskTypeId} onChange={(e) => set('taskTypeId', e.target.value)} disabled={editing} required>
-            {ref.types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            {editing ? (
+              <option value={f.taskTypeId}>{typeLabel(ref.types, f.taskTypeId) || existing.data?.taskType?.name}</option>
+            ) : (
+              <>
+                <option value="" disabled>Chọn loại công việc…</option>
+                <TypeOptions types={ref.types} departmentId={me?.department?.id} />
+              </>
+            )}
           </select>
         </Field>
         <Field label="Mức độ ưu tiên" required>

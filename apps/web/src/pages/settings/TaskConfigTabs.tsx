@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react';
+import clsx from 'clsx';
 import { useState } from 'react';
 import { ErrorBox, Field, Modal, Spinner, UserPicker, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
+import { typeTree } from '../../lib/taskTypes';
 import { UserLite } from '../../lib/types';
 
 const FIELD_TYPES = { TEXT: 'Văn bản ngắn', TEXTAREA: 'Văn bản dài', NUMBER: 'Số', DATE: 'Ngày', SELECT: 'Danh sách chọn', CHECKBOX: 'Hộp kiểm' } as const;
@@ -23,63 +25,104 @@ export function TaskTypesTab() {
   const toast = useToast();
   const q = useQuery({ queryKey: ['task-types', 'all'], queryFn: () => api.get('/config/task-types', { all: '1' }) });
   const wf = useQuery({ queryKey: ['workflows'], queryFn: () => api.get('/config/workflows') });
+  const depts = useQuery({ queryKey: ['departments'], queryFn: () => api.get('/departments'), staleTime: 60000 });
   const [edit, setEdit] = useState<any | null>(null);
+  const [hideInactive, setHideInactive] = useState(false);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['task-types'] });
   };
   if (q.isLoading) return <Spinner />;
+  const all = (q.data ?? []) as any[];
+  const tree = typeTree(all);
+  const visible = (t: any) => !hideInactive || t.isActive;
+  const remove = async (t: any) => {
+    if (!confirm(`Xóa ${t.parentId ? 'loại' : 'nhóm'} công việc "${t.name}"?`)) return;
+    await api.del(`/config/task-types/${t.id}`).then(refresh, (e) => toast(e.message, 'err'));
+  };
+  const row = (t: any, child: boolean, group?: any) => (
+    <tr key={t.id} className={clsx(!t.isActive && 'opacity-55', !child && 'bg-paper/60')}>
+      <td className="td">
+        <div className={clsx('flex items-start gap-2', child && 'pl-6')}>
+          {child && <span className="mt-0.5 text-line" aria-hidden>└</span>}
+          <div>
+            <div className={clsx(child ? 'font-medium' : 'font-semibold text-ink')}>{t.name}</div>
+            <div className="text-xs text-muted">
+              {t.code}
+              {!child && t.childCount > 0 && ` · ${tree.find((x) => x.group.id === t.id)?.children.length ?? 0} loại chi tiết`}
+              {!t.isActive && ' · ngừng sử dụng'}
+              {child && group && !group.isActive && ' · nhóm đã ngừng'}
+            </div>
+          </div>
+        </div>
+      </td>
+      <td className="td text-sm">{t.workflow ? `${t.workflow.name} (${t.workflow.steps.length} bước)` : 'Người giao duyệt'}</td>
+      <td className="td text-sm">{t.fields.length ? t.fields.map((f: any) => f.label).join(', ') : '—'}</td>
+      <td className="td text-sm">{t.requiredDocuments.filter((d: any) => d.isRequired).map((d: any) => d.name).join(', ') || '—'}</td>
+      <td className="td text-sm">{t.departmentIds?.length ? (depts.data ?? []).filter((d: any) => t.departmentIds.includes(d.id)).map((d: any) => d.name).join(', ') : '—'}</td>
+      <td className="td text-right tabular">{t._count.tasks}</td>
+      <td className="td text-right whitespace-nowrap">
+        {!child && (
+          <button
+            className="btn-ghost px-2 text-sky"
+            aria-label={`Thêm loại chi tiết vào ${t.name}`}
+            title="Thêm loại chi tiết"
+            onClick={() => setEdit({ parentId: t.id, workflowId: t.workflowId, code: `${t.code}_`, allowCustomApprover: t.allowCustomApprover, departmentIds: t.departmentIds })}
+          >
+            <Plus className="size-4" />
+          </button>
+        )}
+        <button className="btn-ghost px-2" aria-label={`Sửa ${t.name}`} onClick={() => setEdit(t)}><Pencil className="size-4" /></button>
+        <button className="btn-ghost px-2 text-seal" aria-label={`Xóa ${t.name}`} onClick={() => remove(t)}><Trash2 className="size-4" /></button>
+      </td>
+    </tr>
+  );
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-muted">Mỗi loại công việc có trường thông tin riêng, tài liệu bắt buộc, quy trình phê duyệt và lịch nhắc hạn.</p>
-        <button className="btn-primary shrink-0" onClick={() => setEdit({})}><Plus className="size-4" /> Thêm loại</button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted">
+          Công việc được phân theo nhóm và loại chi tiết (2 cấp). Khi giao việc chỉ chọn loại chi tiết; lọc và báo cáo theo nhóm sẽ gồm mọi loại trong nhóm.
+          Mã không đổi được sau khi tạo. Loại đã dùng thì chuyển sang ngừng sử dụng thay vì xóa để giữ dữ liệu cũ.
+        </p>
+        <div className="flex shrink-0 items-center gap-3">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-ink" checked={hideInactive} onChange={(e) => setHideInactive(e.target.checked)} /> Ẩn loại ngừng sử dụng</label>
+          <button className="btn-primary" onClick={() => setEdit({})}><Plus className="size-4" /> Thêm nhóm</button>
+        </div>
       </div>
       <div className="card overflow-x-auto">
         <table className="w-full">
-          <thead><tr><th className="th">Loại công việc</th><th className="th">Quy trình phê duyệt</th><th className="th">Trường riêng</th><th className="th">Tài liệu bắt buộc</th><th className="th">Nhắc hạn</th><th className="th text-right">Đã dùng</th><th className="th" /></tr></thead>
+          <thead><tr><th className="th">Nhóm / loại công việc</th><th className="th">Quy trình phê duyệt</th><th className="th">Trường riêng</th><th className="th">Tài liệu bắt buộc</th><th className="th">Phòng ban hay dùng</th><th className="th text-right">Đã dùng</th><th className="th" /></tr></thead>
           <tbody>
-            {q.data?.map((t: any) => (
-              <tr key={t.id} className={t.isActive ? '' : 'opacity-60'}>
-                <td className="td">
-                  <div className="font-medium">{t.name}</div>
-                  <div className="text-xs text-muted">{t.code}{!t.isActive && ' · ngừng sử dụng'}</div>
-                </td>
-                <td className="td text-sm">{t.workflow ? `${t.workflow.name} (${t.workflow.steps.length} bước)` : 'Người giao duyệt'}</td>
-                <td className="td text-sm">{t.fields.length ? t.fields.map((f: any) => f.label).join(', ') : '—'}</td>
-                <td className="td text-sm">{t.requiredDocuments.filter((d: any) => d.isRequired).map((d: any) => d.name).join(', ') || '—'}</td>
-                <td className="td text-sm tabular">{t.reminderDays ? t.reminderDays.map((d: number) => `${d}`).join(', ') + ' ngày' : 'Mặc định'}</td>
-                <td className="td text-right tabular">{t._count.tasks}</td>
-                <td className="td text-right whitespace-nowrap">
-                  <button className="btn-ghost px-2" aria-label={`Sửa ${t.name}`} onClick={() => setEdit(t)}><Pencil className="size-4" /></button>
-                  <button
-                    className="btn-ghost px-2 text-seal"
-                    aria-label={`Xóa ${t.name}`}
-                    onClick={async () => {
-                      if (!confirm(`Xóa loại công việc ${t.name}?`)) return;
-                      await api.del(`/config/task-types/${t.id}`).then(refresh, (e) => toast(e.message, 'err'));
-                    }}
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {tree.filter(({ group }) => visible(group)).map(({ group, children }) => [row(group, false), ...children.filter(visible).map((c) => row(c, true, group))])}
           </tbody>
         </table>
       </div>
-      {edit && <TaskTypeDialog t={edit} workflows={wf.data ?? []} onClose={() => setEdit(null)} onSaved={() => { refresh(); toast('Đã lưu loại công việc'); setEdit(null); }} />}
+      {edit && (
+        <TaskTypeDialog
+          t={edit}
+          workflows={wf.data ?? []}
+          groups={tree.map((x) => x.group)}
+          departments={depts.data ?? []}
+          onClose={() => setEdit(null)}
+          onSaved={() => { refresh(); toast('Đã lưu loại công việc'); setEdit(null); }}
+        />
+      )}
     </div>
   );
 }
 
-function TaskTypeDialog({ t, workflows, onClose, onSaved }: { t: any; workflows: any[]; onClose: () => void; onSaved: () => void }) {
+function TaskTypeDialog({ t, workflows, groups, departments, onClose, onSaved }: { t: any; workflows: any[]; groups: any[]; departments: any[]; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
     code: t.code ?? '', name: t.name ?? '', description: t.description ?? '', workflowId: t.workflowId ?? '',
     requiresProgressReport: t.requiresProgressReport ?? false, isRecurring: t.isRecurring ?? false, allowCustomApprover: t.allowCustomApprover ?? true, isActive: t.isActive ?? true,
     fields: (t.fields ?? []).map((x: any) => ({ fieldKey: x.fieldKey, label: x.label, fieldType: x.fieldType, isRequired: x.isRequired, options: (x.options ?? []).join(', ') })) as { fieldKey: string; label: string; fieldType: string; isRequired: boolean; options: string }[],
     requiredDocuments: (t.requiredDocuments ?? []).map((d: any) => ({ category: d.category, name: d.name, isRequired: d.isRequired })) as { category: string; name: string; isRequired: boolean }[],
     reminderDays: (t.reminderDays ?? []).join(', ') as string,
+    parentId: (t.parentId ?? '') as string,
+    sortOrder: (t.sortOrder ?? 0) as number,
+    departmentIds: (t.departmentIds ?? []) as string[],
   });
+  const hasChildren = !!t.id && t.childCount > 0;
+  const toggleDept = (id: string) => setF({ ...f, departmentIds: f.departmentIds.includes(id) ? f.departmentIds.filter((x) => x !== id) : [...f.departmentIds, id] });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const save = async () => {
@@ -89,6 +132,8 @@ function TaskTypeDialog({ t, workflows, onClose, onSaved }: { t: any; workflows:
       const body = {
         ...f,
         workflowId: f.workflowId || null,
+        parentId: f.parentId || null,
+        sortOrder: Number(f.sortOrder) || 0,
         fields: f.fields.map((x) => ({ ...x, options: x.fieldType === 'SELECT' ? x.options.split(',').map((s) => s.trim()).filter(Boolean) : undefined })),
         reminderDays: f.reminderDays.split(',').map((s) => s.trim()).filter(Boolean).map(Number),
       };
@@ -104,11 +149,18 @@ function TaskTypeDialog({ t, workflows, onClose, onSaved }: { t: any; workflows:
   const setField = (i: number, patch: Partial<(typeof f.fields)[number]>) => setF({ ...f, fields: f.fields.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   const setDoc = (i: number, patch: Partial<(typeof f.requiredDocuments)[number]>) => setF({ ...f, requiredDocuments: f.requiredDocuments.map((x, j) => (j === i ? { ...x, ...patch } : x)) });
   return (
-    <Modal open wide onClose={onClose} title={t.id ? `Sửa loại công việc: ${t.name}` : 'Thêm loại công việc'} footer={<><button className="btn-secondary" onClick={onClose}>Hủy bỏ</button><button className="btn-primary" disabled={busy} onClick={save}>Lưu</button></>}>
+    <Modal open wide onClose={onClose} title={t.id ? `Sửa ${t.parentId ? 'loại' : 'nhóm'} công việc: ${t.name}` : f.parentId ? 'Thêm loại công việc chi tiết' : 'Thêm nhóm công việc'} footer={<><button className="btn-secondary" onClick={onClose}>Hủy bỏ</button><button className="btn-primary" disabled={busy} onClick={save}>Lưu</button></>}>
       <div className="space-y-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Mã loại" required hint="Chữ in hoa, số, dấu gạch dưới"><input className="input" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} /></Field>
-          <Field label="Tên loại" required><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
+          <Field label="Thuộc nhóm" hint={hasChildren ? 'Nhóm đang có loại chi tiết nên phải là nhóm gốc' : 'Để trống nếu đây là nhóm gốc'}>
+            <select className="input" value={f.parentId} disabled={hasChildren} onChange={(e) => setF({ ...f, parentId: e.target.value })}>
+              <option value="">Không (đây là nhóm gốc)</option>
+              {groups.filter((g) => g.id !== t.id).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Thứ tự hiển thị" hint="Số nhỏ hiện trước"><input className="input" type="number" min={0} max={9999} value={f.sortOrder} onChange={(e) => setF({ ...f, sortOrder: Number(e.target.value) })} /></Field>
+          <Field label="Mã" required hint={t.id ? 'Không đổi được sau khi tạo' : 'Chữ in hoa, số, dấu gạch dưới. Không đổi được sau khi tạo'}><input className="input" value={f.code} disabled={!!t.id} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} /></Field>
+          <Field label="Tên" required><input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
           <Field label="Mô tả" className="sm:col-span-2"><input className="input" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
           <Field label="Quy trình phê duyệt">
             <select className="input" value={f.workflowId} onChange={(e) => setF({ ...f, workflowId: e.target.value })}>
@@ -124,6 +176,19 @@ function TaskTypeDialog({ t, workflows, onClose, onSaved }: { t: any; workflows:
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-ink" checked={f.isActive} onChange={(e) => setF({ ...f, isActive: e.target.checked })} /> Đang sử dụng</label>
           </div>
         </div>
+
+        <section>
+          <h3 className="font-semibold text-ink">Phòng ban hay dùng</h3>
+          <p className="mb-2 text-sm text-muted">Loại này sẽ được gợi ý đầu tiên khi người thuộc các phòng này giao việc.</p>
+          <div className="flex flex-wrap gap-2">
+            {departments.map((d: any) => (
+              <label key={d.id} className={clsx('flex min-h-9 cursor-pointer items-center gap-2 rounded-full border px-3 text-sm', f.departmentIds.includes(d.id) ? 'border-ink bg-ink-50 text-ink' : 'border-line')}>
+                <input type="checkbox" className="size-4 accent-ink" checked={f.departmentIds.includes(d.id)} onChange={() => toggleDept(d.id)} /> {d.name}
+              </label>
+            ))}
+            {!departments.length && <span className="text-sm text-muted">Chưa có phòng ban.</span>}
+          </div>
+        </section>
 
         <section>
           <div className="mb-2 flex items-center justify-between">

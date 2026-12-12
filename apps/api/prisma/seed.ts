@@ -56,25 +56,7 @@ export async function seedBase() {
       },
     });
 
-  const types: [string, string, string, Partial<{ isRecurring: boolean; requiresProgressReport: boolean }>, string][] = [
-    ['THUONG_XUYEN', 'Công việc thường xuyên', 'Việc lặp lại trong chức năng nhiệm vụ', {}, simple.id],
-    ['DOT_XUAT', 'Công việc đột xuất', 'Phát sinh ngoài kế hoạch', {}, simple.id],
-    ['KE_HOACH', 'Công việc theo kế hoạch', 'Thuộc kế hoạch tháng/quý/năm', { requiresProgressReport: true }, simple.id],
-    ['DU_AN', 'Công việc theo dự án', 'Thuộc một dự án cụ thể', { requiresProgressReport: true }, simple.id],
-    ['CO_THOI_HAN', 'Công việc có thời hạn', 'Có mốc hoàn thành bắt buộc', {}, simple.id],
-    ['DINH_KY', 'Công việc định kỳ', 'Tự động sinh theo chu kỳ', { isRecurring: true }, simple.id],
-    ['CAN_BAO_CAO', 'Công việc cần báo cáo', 'Bắt buộc báo cáo tiến độ và nộp báo cáo kết quả', { requiresProgressReport: true }, simple.id],
-    ['DUYET_NHIEU_CAP', 'Công việc cần phê duyệt nhiều cấp', 'Trưởng phòng và người giao cùng nghiệm thu', {}, twoLevel.id],
-  ];
-  for (const [code, name, description, flags, workflowId] of types) {
-    const exists = await prisma.taskType.findUnique({ where: { code } });
-    if (exists) continue;
-    const t = await prisma.taskType.create({ data: { code, name, description, workflowId, ...flags } });
-    if (code === 'DU_AN')
-      await prisma.taskTypeField.create({ data: { taskTypeId: t.id, fieldKey: 'ten_du_an', label: 'Tên dự án', fieldType: 'TEXT', isRequired: true, sortOrder: 0 } });
-    if (code === 'CAN_BAO_CAO')
-      await prisma.taskTypeRequiredDocument.create({ data: { taskTypeId: t.id, category: 'ACCEPTANCE', name: 'Báo cáo kết quả thực hiện', isRequired: true } });
-  }
+  await seedTaskTypeGroups(simple.id);
 
   const adminRole = await prisma.role.findUniqueOrThrow({ where: { code: 'ADMIN' } });
   const adminUser = process.env.ADMIN_USERNAME || 'admin';
@@ -91,6 +73,60 @@ export async function seedBase() {
     });
     console.log(`Đã tạo tài khoản quản trị: ${adminUser} / ${process.env.ADMIN_PASSWORD ? '(theo ADMIN_PASSWORD)' : pwd}`);
   }
+}
+
+type TypeFlags = Partial<{ isRecurring: boolean; requiresProgressReport: boolean }>;
+/** Nhóm công việc mặc định và các loại chi tiết. [mã, tên, mô tả, loại con: [mã, tên, cờ]] */
+export const DEFAULT_TASK_TYPE_GROUPS: [string, string, string, [string, string, TypeFlags?][]][] = [
+  ['SX', 'Sản xuất', 'Sản xuất, lắp ráp, gia công, sửa chữa, kiểm tra chất lượng sản phẩm.', [
+    ['SX_LR', 'Sản xuất – Lắp ráp'], ['SX_GC', 'Gia công'], ['SX_SC', 'Sửa chữa – Bảo dưỡng'], ['SX_KCS', 'Kiểm tra chất lượng'],
+  ]],
+  ['MS', 'Mua sắm', 'Tìm nhà cung cấp, hỏi giá, đặt hàng, theo dõi giao hàng, nhập hàng.', [
+    ['MS_NCC', 'Tìm nhà cung cấp – Hỏi giá'], ['MS_DH', 'Đặt hàng'], ['MS_GH', 'Theo dõi giao hàng – Nhập hàng'],
+  ]],
+  ['CT', 'Chứng từ – Hồ sơ', 'Soạn thảo, kiểm tra, lưu trữ hợp đồng, hóa đơn, biên bản, hồ sơ.', [
+    ['CT_HD', 'Hợp đồng'], ['CT_HOADON', 'Hóa đơn – Chứng từ'], ['CT_BB', 'Biên bản'], ['CT_LT', 'Lưu trữ hồ sơ'],
+  ]],
+  ['HOP', 'Họp – Làm việc', 'Tổ chức họp, chuẩn bị nội dung, lập biên bản và theo dõi kết luận cuộc họp.', [
+    ['HOP_TC', 'Tổ chức – Chuẩn bị họp'], ['HOP_BB', 'Lập biên bản họp'], ['HOP_KL', 'Theo dõi kết luận họp'],
+  ]],
+  ['HTKH', 'Hỗ trợ khách hàng', 'Tiếp nhận yêu cầu, tư vấn, xử lý sự cố, bảo hành và chăm sóc khách hàng.', [
+    ['HTKH_TV', 'Tiếp nhận – Tư vấn'], ['HTKH_SC', 'Xử lý sự cố'], ['HTKH_BH', 'Bảo hành'], ['HTKH_CS', 'Chăm sóc khách hàng'],
+  ]],
+  ['KT', 'Kỹ thuật – Công nghệ', 'Nghiên cứu, thiết kế, lập trình, triển khai và bảo trì hệ thống kỹ thuật.', [
+    ['KT_TK', 'Nghiên cứu – Thiết kế'], ['KT_LT', 'Lập trình – Phát triển', { requiresProgressReport: true }], ['KT_TRK', 'Triển khai – Cài đặt'], ['KT_BT', 'Bảo trì hệ thống'],
+  ]],
+  ['HCNS', 'Hành chính – Nhân sự', 'Tuyển dụng, chấm công, đào tạo, quản lý nhân sự và công việc hành chính.', [
+    ['HCNS_TD', 'Tuyển dụng'], ['HCNS_CC', 'Chấm công – Tiền lương'], ['HCNS_DT', 'Đào tạo'], ['HCNS_NS', 'Quản lý nhân sự'], ['HCNS_HC', 'Hành chính văn phòng'],
+  ]],
+  ['TC', 'Tài chính – Kế toán', 'Thanh toán, công nợ, thu chi, báo cáo tài chính và quyết toán.', [
+    ['TC_TT', 'Thanh toán – Thu chi'], ['TC_CN', 'Công nợ'], ['TC_BC', 'Báo cáo tài chính'], ['TC_QT', 'Quyết toán – Thuế'],
+  ]],
+  ['KD', 'Kinh doanh', 'Tìm kiếm khách hàng, báo giá, hợp đồng, phát triển thị trường.', [
+    ['KD_KH', 'Tìm kiếm khách hàng'], ['KD_BG', 'Báo giá'], ['KD_HD', 'Đàm phán – Hợp đồng'], ['KD_TT', 'Phát triển thị trường'],
+  ]],
+  ['KH', 'Kế hoạch – Báo cáo', 'Lập kế hoạch, tổng hợp tiến độ, báo cáo tuần, tháng và đánh giá kết quả.', [
+    ['KH_LKH', 'Lập kế hoạch', { requiresProgressReport: true }], ['KH_TH', 'Tổng hợp tiến độ'], ['KH_BCT', 'Báo cáo tuần', { isRecurring: true }], ['KH_BCTH', 'Báo cáo tháng', { isRecurring: true }], ['KH_DG', 'Đánh giá kết quả'],
+  ]],
+];
+
+/**
+ * Tạo các nhóm và loại công việc mặc định, chỉ một lần (lưu dấu trong system_settings).
+ * Sau đó quản trị viên tự thêm, sửa, ngừng dùng; khởi động lại không tạo lại những gì đã bị xóa.
+ */
+async function seedTaskTypeGroups(workflowId: string) {
+  const FLAG = 'seed.task_type_groups_v1';
+  if (await prisma.systemSetting.findUnique({ where: { key: FLAG } })) return;
+  for (const [gi, [code, name, description, children]] of DEFAULT_TASK_TYPE_GROUPS.entries()) {
+    const group =
+      (await prisma.taskType.findUnique({ where: { code } })) ??
+      (await prisma.taskType.create({ data: { code, name, description, workflowId, sortOrder: (gi + 1) * 10 } }));
+    for (const [ci, [cc, cn, flags]] of children.entries()) {
+      if (await prisma.taskType.findUnique({ where: { code: cc } })) continue;
+      await prisma.taskType.create({ data: { code: cc, name: cn, parentId: group.id, workflowId, sortOrder: (ci + 1) * 10, ...(flags ?? {}) } });
+    }
+  }
+  await prisma.systemSetting.create({ data: { key: FLAG, value: { at: new Date().toISOString() } } });
 }
 
 /** Dữ liệu mẫu để dùng thử (SEED_DEMO=true) */

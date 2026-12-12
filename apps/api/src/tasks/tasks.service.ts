@@ -172,6 +172,8 @@ export class TasksService {
       include: { fields: true, workflow: { include: { steps: { orderBy: { stepOrder: 'asc' } } } } },
     });
     if (!taskType || !taskType.isActive) throw badRequest('Loại công việc không hợp lệ');
+    if (taskType.parentId && !(await this.prisma.taskType.count({ where: { id: taskType.parentId, isActive: true } }))) throw badRequest('Nhóm công việc này đã ngừng sử dụng');
+    if (await this.prisma.taskType.count({ where: { parentId: taskType.id, isActive: true } })) throw badRequest('Hãy chọn loại công việc chi tiết trong nhóm này');
     const priority = await this.prisma.priority.findUnique({ where: { id: dto.priorityId } });
     if (!priority) throw badRequest('Mức độ ưu tiên không hợp lệ');
     const dueAt = new Date(dto.dueAt);
@@ -335,7 +337,8 @@ export class TasksService {
     }
     if (q.status?.length) and.push({ status: { in: q.status } });
     if (q.priorityId) and.push({ priorityId: q.priorityId });
-    if (q.taskTypeId) and.push({ taskTypeId: q.taskTypeId });
+    // Lọc theo nhóm thì gồm cả các loại con
+    if (q.taskTypeId) and.push({ OR: [{ taskTypeId: q.taskTypeId }, { taskType: { parentId: q.taskTypeId } }] });
     if (q.departmentId) and.push({ departmentId: q.departmentId });
     if (q.assignerId) and.push({ assignerId: q.assignerId });
     if (q.assigneeId) and.push({ participants: { some: { userId: q.assigneeId, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
