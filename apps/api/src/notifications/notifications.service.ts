@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { EMAIL_DEFAULT_ON, NotificationType } from './notification-types';
 import { NotificationsGateway } from './notifications.gateway';
+import { PushService } from './push.service';
 
 export interface NotifyInput {
   type: NotificationType;
@@ -17,7 +18,7 @@ export interface NotifyInput {
 @Injectable()
 export class NotificationsService {
   private logger = new Logger('Notifications');
-  constructor(private prisma: PrismaService, private gateway: NotificationsGateway, private settings: SettingsService) {}
+  constructor(private prisma: PrismaService, private gateway: NotificationsGateway, private settings: SettingsService, private push: PushService) {}
 
   /** Lưu thông báo vào database trước, sau đó đẩy realtime và gửi email (nếu được bật). */
   async notify(recipientIds: string[], n: NotifyInput, opts: { excludeActor?: boolean } = { excludeActor: true }) {
@@ -46,6 +47,7 @@ export class NotificationsService {
       });
       const countMap = new Map(counts.map((c) => [c.recipientId, c._count._all]));
       for (const id of inAppIds) this.gateway.emitToUser(id, 'notification', { type: n.type, title: n.title, taskId: n.taskId, unread: countMap.get(id) ?? 0 });
+      this.push.send(inAppIds, { title: n.title, body: n.body ?? undefined, url: n.taskId ? `/tasks/${n.taskId}` : '/notifications', tag: n.taskId ? `task-${n.taskId}` : undefined });
     }
     // Email: chạy nền, không làm hỏng thao tác chính nếu lỗi
     void this.sendEmails(ids, n, prefMap).catch((e) => this.logger.warn(`Email thông báo lỗi: ${e.message}`));

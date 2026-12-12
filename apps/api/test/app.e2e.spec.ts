@@ -11,6 +11,7 @@ import request from 'supertest';
 import { seedBase, seedDemo } from '../prisma/seed';
 import { createApp } from '../src/main';
 import { SchedulerService } from '../src/tasks/scheduler.service';
+import { PushService } from '../src/notifications/push.service';
 
 jest.setTimeout(120000);
 
@@ -624,3 +625,43 @@ describe('Tin nhắn nội bộ', () => {
     expect(JSON.stringify(logs.map(({ id, ...l }) => l))).not.toContain('BAN_MA');
   });
 });
+
+describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
+  it('biểu tượng ứng dụng là ảnh PNG vuông dựng từ logo, công khai', async () => {
+    const r = await request(http).get('/api/v1/settings/app-icon/192.png').buffer(true).parse((res, cb) => { const d: Buffer[] = []; res.on('data', (c: Buffer) => d.push(c)); res.on('end', () => cb(null, Buffer.concat(d))); });
+    expect(r.status).toBe(200);
+    expect(r.headers['content-type']).toBe('image/png');
+    // kích thước nằm trong khối IHDR của PNG
+    expect([r.body.readUInt32BE(16), r.body.readUInt32BE(20)]).toEqual([192, 192]);
+    expect((await request(http).get('/api/v1/settings/app-icon/999.png')).status).toBe(400);
+  });
+
+  it('đăng ký thiết bị, nhận thông báo đẩy khi có việc mới và tin nhắn mới, kèm số chưa đọc', async () => {
+    const push = app.get(PushService);
+    const sent: { endpoint: string; data: any }[] = [];
+    push.sender = async (sub, payload) => void sent.push({ endpoint: sub.endpoint, data: JSON.parse(payload) });
+    expect((await as('nv.linh').get('/notifications/push/key')).body.publicKey).toMatch(/^[A-Za-z0-9_-]{80,}$/);
+    const sub = { endpoint: 'https://fcm.googleapis.com/fcm/send/thiet-bi-cua-linh', keys: { p256dh: 'BPx'.padEnd(87, 'a'), auth: 'abcdefghijklmnopqrstuv' } };
+    expect((await as('nv.linh').post('/notifications/push/subscribe', { ...sub, endpoint: 'http://evil.example/x' })).status).toBe(400);
+    expect((await as('nv.linh').post('/notifications/push/subscribe', sub)).status).toBe(200);
+    // giao việc cho Linh -> có thông báo đẩy mở đúng công việc
+    const t = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc kiểm tra thông báo đẩy', targets: [{ type: 'USER', id: ids['nv.linh'] }] }));
+    await new Promise((r) => setTimeout(r, 300));
+    const taskPush = sent.find((x) => x.data.url === `/tasks/${t.body.id}`);
+    expect(taskPush?.endpoint).toBe(sub.endpoint);
+    expect(taskPush?.data.badge).toBeGreaterThan(0);
+    // tin nhắn mới -> thông báo đẩy mở cuộc trò chuyện, người gửi không nhận
+    const room = (await as('nv.nam').post('/chat/rooms', { type: 'DIRECT', memberIds: [ids['nv.linh']] })).body.id;
+    await as('nv.nam').post(`/chat/rooms/${room}/messages`, { text: 'Chiều nay họp nhé' });
+    await new Promise((r) => setTimeout(r, 300));
+    const chatPush = sent.find((x) => x.data.url === `/chat/${room}`);
+    expect(chatPush?.data).toMatchObject({ title: 'Bùi Hoài Nam', body: 'Chiều nay họp nhé', tag: `chat-${room}` });
+    // gửi thử tới chính mình
+    expect((await as('nv.linh').post('/notifications/push/test')).body.sent).toBe(1);
+    // thiết bị hết hạn (410) thì bị xóa
+    push.sender = async () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); };
+    await as('nv.linh').post('/notifications/push/test');
+    expect(await prisma.pushSubscription.count({ where: { endpoint: sub.endpoint } })).toBe(0);
+  });
+});
+
