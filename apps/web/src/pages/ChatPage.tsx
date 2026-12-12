@@ -8,7 +8,7 @@ import { Avatar, Empty, ErrorBox, Field, Modal, Spinner, Tabs, UserPicker, useTo
 import { api, ApiError } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import {
-  currentKey, decryptText, encryptText, loadKey, newRoomKey, onKeyChange, publicKeys, resetKeys, roomKey, unlockWithPassword, wrapRoomKey,
+  currentKey, decryptText, encryptText, loadKey, newRoomKey, onKeyChange, publicKeys, resetKeys, roomKey, unlockWithPassword, wrapRoomKey, WrongKeyPasswordError, type RoomKey,
 } from '../lib/chatCrypto';
 import { subscribe } from '../lib/socket';
 import { UserLite } from '../lib/types';
@@ -142,7 +142,8 @@ function Unlock() {
       if (!v.ok) throw new Error('Mật khẩu không đúng');
       try {
         await unlockWithPassword(me!.id, pw);
-      } catch {
+      } catch (e) {
+        if (!(e instanceof WrongKeyPasswordError)) throw e;
         setCanReset(true);
         throw new Error('Khóa tin nhắn được tạo bằng mật khẩu cũ (trước khi mật khẩu được cấp lại), nên không mở được bằng mật khẩu hiện tại.');
       }
@@ -157,6 +158,9 @@ function Unlock() {
       <span className="grid size-11 place-items-center rounded-full bg-ink-50 text-ink"><Lock className="size-5" /></span>
       <h1 className="mt-3 text-lg font-semibold text-ink">Mở khóa tin nhắn</h1>
       <p className="mt-1 text-sm text-muted">Tin nhắn được mã hóa đầu-cuối. Nhập mật khẩu đăng nhập để mở khóa trên thiết bị này. Mật khẩu không được gửi đi để giải mã; chỉ trình duyệt của bạn dùng nó.</p>
+      {!window.isSecureContext && (
+        <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber">Trang đang mở qua http. Tin nhắn vẫn được mã hóa, nhưng nên bật HTTPS để mật khẩu đăng nhập không bị lộ trên đường truyền.</p>
+      )}
       <form onSubmit={submit} className="mt-4 space-y-3">
         <Field label="Mật khẩu đăng nhập"><input className="input" type="password" autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} required /></Field>
         <ErrorBox error={err} />
@@ -165,7 +169,7 @@ function Unlock() {
       {canReset && (
         <div className="mt-4 rounded-md border border-amber/30 bg-amber-50 p-3 text-sm">
           <p>Bạn có thể tạo khóa mới. Thành viên khác trong các cuộc trò chuyện sẽ tự động chia sẻ lại khóa khi họ mở cuộc trò chuyện, sau đó bạn đọc lại được tin nhắn.</p>
-          <button className="btn-secondary mt-2" onClick={async () => { await resetKeys(me!.id, pw); }}>Tạo khóa mới</button>
+          <button className="btn-secondary mt-2" onClick={() => resetKeys(me!.id, pw).catch(setErr)}>Tạo khóa mới</button>
         </div>
       )}
     </div>
@@ -173,7 +177,7 @@ function Unlock() {
 }
 
 // ================= Tạo cuộc trò chuyện =================
-async function wrapForMembers(roomK: CryptoKey, userIds: string[]) {
+async function wrapForMembers(roomK: RoomKey, userIds: string[]) {
   const pubs = await publicKeys(userIds);
   return Promise.all(pubs.map((p) => wrapRoomKey(roomK, p)));
 }
