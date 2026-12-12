@@ -1,3 +1,5 @@
+export type OrderStage = 'PRODUCTION' | 'AWAITING_INVOICE' | 'INVOICED';
+export interface CustomerLite { id: string; code: string; name: string }
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'PENDING_APPROVAL' | 'COMPLETED' | 'REJECTED' | 'ON_HOLD' | 'CANCELLED';
 
 export interface Me {
@@ -11,6 +13,8 @@ export interface Me {
   roles: { code: string; name: string }[];
   permissions: string[];
   isManager: boolean;
+  /** Thuộc phòng nhận đơn hàng để xuất hóa đơn */
+  isAccountant: boolean;
   managedDepartments: { id: string; name: string }[];
   mustChangePassword: boolean;
   lastLoginAt: string | null;
@@ -34,6 +38,8 @@ export interface TaskListItem {
   taskType: { id: string; name: string };
   department: { id: string; name: string } | null;
   assigner: { id: string; fullName: string };
+  customer: CustomerLite | null;
+  orderStage: OrderStage | null;
   participants: { userId: string; role: string; user: { id: string; fullName: string } }[];
   _count: { children: number; comments: number; documents: number };
 }
@@ -54,4 +60,33 @@ export const PERM = {
   AUDIT_VIEW_ALL: 'audit.view.all',
   BACKUP_MANAGE: 'backup.manage',
   TASK_APPROVE_ANY: 'task.approve.any',
+  TASK_EDIT_ANY: 'task.edit.any',
 } as const;
+
+export interface Customer extends CustomerLite {
+  taxCode: string | null;
+  address: string | null;
+  representative: string | null;
+  email: string | null;
+  defaultTaskTypeId: string | null;
+  defaultTaskType?: { id: string; name: string } | null;
+  defaultOwnerId: string | null;
+  defaultOwner?: { id: string; fullName: string } | null;
+  defaultCollaboratorIds: string[];
+  isActive: boolean;
+  createdBy: string | null;
+  orders: Record<OrderStage, number>;
+}
+
+export interface Product {
+  id: string;
+  name: string;
+  model: string | null;
+  unit: string;
+  parentId: string | null;
+  taskTypeIds: string[];
+  sortOrder: number;
+  isActive: boolean;
+  accessories?: Product[];
+}
+export interface TaskItem { productId: string; parentProductId: string | null; name: string; model: string | null; unit: string; quantity: number }

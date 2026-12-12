@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, BarChart3, Download, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
+  Bell, BarChart3, Building2, Download, Receipt, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -27,6 +27,8 @@ export function Layout() {
 
   const unread = useQuery({ queryKey: ['unread'], queryFn: () => api.get<{ unread: number }>('/notifications/unread-count'), refetchInterval: 60000 });
   const approvals = useQuery({ queryKey: ['approval-count'], queryFn: () => api.get('/tasks', { view: 'approval', pageSize: 1 }), refetchInterval: 60000 });
+  const showInvoice = !!me && (me.isAccountant || can(PERM.TASK_EDIT_ANY));
+  const invoices = useQuery({ queryKey: ['invoice-count'], queryFn: () => api.get('/tasks', { view: 'invoice', pageSize: 1 }), refetchInterval: 60000, enabled: showInvoice });
 
   const chatUnread = useQuery({ queryKey: ['chat-unread'], queryFn: () => api.get<{ unread: number }>('/chat/unread'), refetchInterval: 60000 });
   const onChat = loc.pathname.startsWith('/chat');
@@ -74,6 +76,7 @@ export function Layout() {
         qc.setQueryData(['unread'], { unread: n.unread });
         qc.invalidateQueries({ queryKey: ['notifications'] });
         qc.invalidateQueries({ queryKey: ['approval-count'] });
+        qc.invalidateQueries({ queryKey: ['invoice-count'] });
         if (n.taskId) qc.invalidateQueries({ queryKey: ['task', n.taskId] });
         toast(n.title);
       }, () => qc.invalidateQueries({ queryKey: ['online'] })),
@@ -91,7 +94,9 @@ export function Layout() {
     { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
     { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
     { to: '/tasks/approval', group: 'Công việc', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
+    { to: '/tasks/invoice', group: 'Công việc', label: 'Chờ xuất hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total },
     { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
+    { to: '/customers', group: 'Công việc', label: 'Khách hàng', icon: Building2, show: can(PERM.TASK_CREATE, PERM.TASKTYPE_MANAGE) || me.isAccountant || isMgr },
     { to: '/calendar', group: 'Công việc', label: 'Lịch công việc', icon: CalendarDays, show: true },
     { to: '/org', group: 'Hệ thống', label: 'Phòng ban và nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
     { to: '/reports', group: 'Hệ thống', label: 'Báo cáo thống kê', icon: BarChart3, show: true },

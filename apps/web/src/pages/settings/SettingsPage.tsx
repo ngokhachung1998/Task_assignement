@@ -10,8 +10,10 @@ import { useOrg } from '../../lib/org';
 import { ACTION_LABEL, fDateTime, fSize } from '../../lib/format';
 import { PERM } from '../../lib/types';
 import { PrioritiesTab, TaskTypesTab, WorkflowsTab } from './TaskConfigTabs';
+import { ProductsTab } from './ProductsTab';
+import { CustomersPage } from '../CustomersPage';
 
-type Tab = 'general' | 'roles' | 'types' | 'workflows' | 'priorities' | 'smtp' | 'reset' | 'audit' | 'backup';
+type Tab = 'general' | 'roles' | 'customers' | 'products' | 'types' | 'workflows' | 'priorities' | 'smtp' | 'reset' | 'audit' | 'backup';
 
 export function SettingsPage() {
   const { can } = useAuth();
@@ -19,6 +21,8 @@ export function SettingsPage() {
   const tabs = [
     { key: 'general' as const, label: 'Thông tin chung', show: can(PERM.SETTINGS_MANAGE) },
     { key: 'roles' as const, label: 'Vai trò và phân quyền', show: can(PERM.ROLE_MANAGE) },
+    { key: 'customers' as const, label: 'Khách hàng', show: can(PERM.TASKTYPE_MANAGE) },
+    { key: 'products' as const, label: 'Hàng hóa và phụ kiện', show: can(PERM.TASKTYPE_MANAGE) },
     { key: 'types' as const, label: 'Loại công việc', show: can(PERM.TASKTYPE_MANAGE) },
     { key: 'workflows' as const, label: 'Quy trình phê duyệt', show: can(PERM.TASKTYPE_MANAGE) },
     { key: 'priorities' as const, label: 'Ưu tiên và trạng thái', show: can(PERM.TASKTYPE_MANAGE) },
@@ -35,6 +39,8 @@ export function SettingsPage() {
       <Tabs tabs={tabs} value={tab} onChange={(k) => setSp({ tab: k })} />
       {tab === 'general' && <GeneralTab />}
       {tab === 'roles' && <RolesTab />}
+      {tab === 'customers' && <div className="mt-4"><CustomersPage embedded /></div>}
+      {tab === 'products' && <div className="mt-4"><ProductsTab /></div>}
       {tab === 'types' && <TaskTypesTab />}
       {tab === 'workflows' && <WorkflowsTab />}
       {tab === 'priorities' && <PrioritiesTab />}
@@ -67,6 +73,7 @@ function SettingsSection<T extends Record<string, any>>({ k, title, desc, initia
       await api.put(`/settings/${k}`, transform ? transform(v) : v);
       toast(`Đã lưu ${title.toLowerCase()}`);
       qc.invalidateQueries({ queryKey: ['settings'] });
+      if (k === 'orders') qc.invalidateQueries({ queryKey: ['task-types'] });
     } catch (e) {
       setErr(e);
     } finally {
@@ -132,6 +139,8 @@ const nums = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean).ma
 
 function GeneralTab() {
   const q = useSettings();
+  const departments = useQuery({ queryKey: ['departments'], queryFn: () => api.get('/departments'), staleTime: 300000 });
+  const types = useQuery({ queryKey: ['task-types'], queryFn: () => api.get('/config/task-types'), staleTime: 300000 });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorBox error={q.error} />;
   const s = q.data;
@@ -165,6 +174,33 @@ function GeneralTab() {
           <>
             <Field label="Nhắc trước hạn (ngày)" hint="Ví dụ: 1, 3, 5"><input className="input" value={v.defaultOffsetsDays} onChange={(e) => set({ defaultOffsetsDays: e.target.value })} /></Field>
             <Field label="Giờ gửi nhắc quá hạn hằng ngày"><input className="input" type="number" min={0} max={23} value={v.overdueHour} onChange={(e) => set({ overdueHour: Number(e.target.value) })} /></Field>
+          </>
+        )}
+      </SettingsSection>
+      <SettingsSection k="orders" title="Đơn hàng và xuất hóa đơn" desc="Đơn hàng sản xuất xong sẽ chuyển sang phòng này để xuất hóa đơn; mọi người trong phòng được báo và xem được đơn" initial={s.orders}>
+        {(v, set) => (
+          <>
+            <Field label="Phòng nhận đơn để xuất hóa đơn" hint="Tự động: phòng ban có tên chứa Kế toán">
+              <select className="input" value={v.accountingDepartmentId} onChange={(e) => set({ accountingDepartmentId: e.target.value })}>
+                <option value="">— Tự động —</option>
+                {(departments.data ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Loại công việc sản xuất" hint="Chỉ những loại này mới chọn khách hàng, hàng hóa khi giao việc. Bỏ trống: loại có tên Sản xuất" className="sm:col-span-2">
+              <div className="grid gap-1.5 sm:grid-cols-3">
+                {(types.data ?? []).map((t: any) => (
+                  <label key={t.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" className="size-4 accent-ink" checked={(v.productionTaskTypeIds ?? []).includes(t.id)}
+                      onChange={(e) => set({ productionTaskTypeIds: e.target.checked ? [...(v.productionTaskTypeIds ?? []), t.id] : (v.productionTaskTypeIds ?? []).filter((x: string) => x !== t.id) })} />
+                    {t.name}
+                  </label>
+                ))}
+              </div>
+            </Field>
+            <label className="flex items-center gap-2 self-end pb-2 text-sm">
+              <input type="checkbox" className="size-4 accent-ink" checked={v.autoHandoverOnComplete} onChange={(e) => set({ autoHandoverOnComplete: e.target.checked })} />
+              Tự chuyển kế toán khi đơn hàng được duyệt hoàn thành
+            </label>
           </>
         )}
       </SettingsSection>

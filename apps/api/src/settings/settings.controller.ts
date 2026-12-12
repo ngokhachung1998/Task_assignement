@@ -9,6 +9,7 @@ import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, ReqMeta, RequestMeta, RequirePermission } from '../common/decorators';
 import { badRequest } from '../common/errors';
 import { P } from '../common/permissions';
+import { PrismaService } from '../prisma/prisma.service';
 import { DEFAULT_SETTINGS, SettingsService } from './settings.service';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -20,7 +21,7 @@ class TestMailDto {
 
 @Controller('settings')
 export class SettingsController {
-  constructor(private settings: SettingsService, private audit: AuditService) {}
+  constructor(private settings: SettingsService, private audit: AuditService, private prisma: PrismaService) {}
 
   /** Thông tin đơn vị và giao diện cho màn hình đăng nhập (công khai) */
   @Public()
@@ -115,6 +116,15 @@ export class SettingsController {
     if (k === 'reminders' && (patch as any).defaultOffsetsDays) {
       const d = (patch as any).defaultOffsetsDays as number[];
       if (d.some((x) => !Number.isInteger(x) || x < 0 || x > 60)) throw badRequest('Số ngày nhắc phải từ 0 đến 60');
+    }
+    if (k === 'orders' && (patch as any).accountingDepartmentId) {
+      const id = String((patch as any).accountingDepartmentId);
+      if (!/^[0-9a-f-]{36}$/i.test(id) || !(await this.prisma.department.findUnique({ where: { id } }))) throw badRequest('Phòng ban không tồn tại');
+    }
+    if (k === 'orders' && (patch as any).productionTaskTypeIds) {
+      const ids = [...new Set((patch as any).productionTaskTypeIds as unknown[])].map(String);
+      if (ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x)) || (await this.prisma.taskType.count({ where: { id: { in: ids } } })) !== ids.length) throw badRequest('Loại công việc không tồn tại');
+      (patch as any).productionTaskTypeIds = ids;
     }
     const result = await this.settings.set(k, patch as any, u.id);
     const logged = { ...patch };

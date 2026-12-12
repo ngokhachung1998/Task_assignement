@@ -10,6 +10,7 @@ import { CurrentUser, ReqMeta, RequestMeta, RequirePermission } from '../common/
 import { badRequest, conflict, notFound } from '../common/errors';
 import { P } from '../common/permissions';
 import { PrismaService } from '../prisma/prisma.service';
+import { isProductionType, SettingsService } from '../settings/settings.service';
 
 class FieldDto {
   @IsString() @Matches(/^[a-z][a-z0-9_]*$/, { message: 'Mã trường chỉ gồm chữ thường, số, _' }) fieldKey: string;
@@ -59,7 +60,7 @@ class WorkflowDto {
 
 @Controller('config')
 export class TaskConfigController {
-  constructor(private prisma: PrismaService, private audit: AuditService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private settings: SettingsService) {}
 
   // ---------- Loại công việc ----------
   @Get('task-types')
@@ -76,7 +77,8 @@ export class TaskConfigController {
     });
     const reminders = await this.prisma.reminderSetting.findMany({ where: { scope: 'TASK_TYPE' } });
     const rm = new Map(reminders.map((r) => [r.scopeId, r.offsetsMinutes.map((m) => m / 1440)]));
-    return types.map((t) => ({ ...t, reminderDays: rm.get(t.id) ?? null }));
+    const orders = await this.settings.get('orders');
+    return types.map((t) => ({ ...t, reminderDays: rm.get(t.id) ?? null, isProduction: isProductionType(orders, t) }));
   }
 
   private async saveTypeChildren(tx: Prisma.TransactionClient, id: string, dto: TaskTypeDto) {

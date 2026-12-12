@@ -4,6 +4,7 @@ import { AuditService } from '../audit/audit.service';
 import { RequestMeta } from '../common/decorators';
 import { badRequest } from '../common/errors';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ScopeService } from '../common/scope.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { assertStrongPassword, hashPassword, randomToken, sha256, verifyPassword } from './password';
@@ -18,6 +19,7 @@ export class AuthService {
     private settings: SettingsService,
     private audit: AuditService,
     private notifications: NotificationsService,
+    private scope: ScopeService,
   ) {}
 
   private async recordLogin(usernameAttempt: string, userId: string | null, success: boolean, meta: RequestMeta, failureReason?: string) {
@@ -206,6 +208,7 @@ export class AuthService {
       permissions,
       isManager: u.managedDepartments.length > 0 || u.roles.some((r) => r.role.code === 'MANAGER'),
       managedDepartments: u.managedDepartments,
+      isAccountant: await this.scope.isAccountant({ id: u.id, departmentId: u.departmentId }),
       mustChangePassword: u.mustChangePassword,
       lastLoginAt: u.lastLoginAt,
     };

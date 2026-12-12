@@ -26,6 +26,9 @@ import { NotificationsService } from './notifications/notifications.service';
 import { PushService } from './notifications/push.service';
 import { RemindersService } from './notifications/reminders.service';
 import { OrgController } from './org/org.controller';
+import { CustomersController } from './orders/customers.controller';
+import { OrdersService } from './orders/orders.service';
+import { ProductsController } from './orders/products.controller';
 import { PrismaModule } from './prisma/prisma.service';
 import { ReportsController } from './reports/reports.controller';
 import { ReportsService } from './reports/reports.service';
@@ -52,11 +55,11 @@ import { UsersController } from './users/users.controller';
   ],
   controllers: [
     AuthController, MeController, UsersController, OrgController, RolesController, SettingsController, TaskConfigController,
-    TasksController, FilesController, NotificationsController, PresenceController, AvatarController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
+    TasksController, CustomersController, ProductsController, FilesController, NotificationsController, PresenceController, AvatarController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
   ],
   providers: [
     UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, PushService, RemindersService,
-    TaskAccessService, TasksService, WorkflowService, SchedulerService, FilesService, DashboardService, ReportsService, BackupService,
+    TaskAccessService, TasksService, OrdersService, WorkflowService, SchedulerService, FilesService, DashboardService, ReportsService, BackupService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionGuard },

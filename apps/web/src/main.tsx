@@ -10,6 +10,7 @@ import { AuthProvider, useAuth } from './lib/auth';
 import { registerServiceWorker } from './lib/pwa';
 import { ForcedPasswordPage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from './pages/AuthPages';
 import { ChatPage } from './pages/ChatPage';
+import { CustomersPage } from './pages/CustomersPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -77,6 +78,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="chat" element={<ChatPage />} />
                 <Route path="chat/:roomId" element={<ChatPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
+                <Route path="customers" element={<CustomersPage />} />
                 <Route path="org" element={<OrgPage />} />
                 <Route path="reports" element={<ReportsPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
@@ -95,5 +97,5 @@ createRoot(document.getElementById('root')!).render(
 /** /tasks/my|assigned|created|approval|all là danh sách; còn lại là mã công việc */
 function TaskListPageOrDetail() {
   const { view } = useParams();
-  return ['my', 'assigned', 'created', 'approval', 'all'].includes(view ?? '') ? <TaskListPage /> : <TaskDetailPage />;
+  return ['my', 'assigned', 'created', 'approval', 'invoice', 'all'].includes(view ?? '') ? <TaskListPage /> : <TaskDetailPage />;
 }
