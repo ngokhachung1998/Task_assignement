@@ -76,11 +76,22 @@ export class WorkflowService {
   async progress(user: AuthUser, taskId: string, dto: ProgressDto, meta: RequestMeta) {
     const t = await this.locked(user, taskId, async (tx, acc) => {
       this.tasks.ensure(acc, 'updateProgress', 'Chỉ người thực hiện được cập nhật tiến độ khi công việc đang thực hiện');
+      let itemsUpdate: Prisma.InputJsonValue | undefined;
+      if (dto.itemsDone?.length) {
+        const items = (acc.task.items as unknown as { productId: string; quantity: number; doneQuantity?: number }[]) ?? [];
+        const done = new Map(dto.itemsDone.map((d) => [d.productId, d.doneQuantity]));
+        if ([...done.keys()].some((id) => !items.some((i) => i.productId === id))) throw badRequest('Mục hàng hóa không thuộc công việc này');
+        const next = items.map((i) => (done.has(i.productId) ? { ...i, doneQuantity: Math.min(done.get(i.productId)!, i.quantity) } : i));
+        const total = next.reduce((s, i) => s + i.quantity, 0);
+        // % tiến độ = tổng số lượng đã xong / tổng số lượng
+        if (total) dto.percent = Math.round((next.reduce((s, i) => s + (i.doneQuantity ?? 0), 0) / total) * 100);
+        itemsUpdate = next as unknown as Prisma.InputJsonValue;
+      }
       const pu = await tx.taskProgressUpdate.create({
         data: { taskId, userId: user.id, percent: dto.percent, content: dto.content, difficulties: dto.difficulties, supportRequest: dto.supportRequest, result: dto.result },
       });
       await this.linkAttachments(tx, taskId, dto.attachmentVersionIds, user.id, { progressUpdateId: pu.id });
-      await tx.task.update({ where: { id: taskId }, data: { progressPercent: dto.percent, updatedBy: user.id, rowVersion: { increment: 1 } } });
+      await tx.task.update({ where: { id: taskId }, data: { progressPercent: dto.percent, ...(itemsUpdate ? { items: itemsUpdate } : {}), updatedBy: user.id, rowVersion: { increment: 1 } } });
       await this.audit.log({ actorId: user.id, action: 'task.progress', entityType: 'task', entityId: taskId, taskId, before: { percent: acc.task.progressPercent }, after: { ...dto }, meta }, tx);
       return acc.task;
     });

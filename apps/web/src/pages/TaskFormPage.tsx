@@ -28,9 +28,12 @@ function selectedItems(products: Product[], value: Record<string, number>) {
 
 /** Tích chọn hàng chính, phụ kiện đi kèm và điền số lượng */
 function ItemsPicker({ products, value, onChange }: { products: Product[]; value: Record<string, number>; onChange: (v: Record<string, number>) => void }) {
-  const toggle = (id: string, on: boolean, qty = 1, also: Product[] = []) => {
+  const toggle = (id: string, on: boolean, qty = 1, also: Product[] = [], parentId?: string) => {
     const n = { ...value };
-    if (on) n[id] = n[id] || qty;
+    if (on) {
+      n[id] = n[id] || qty;
+      if (parentId) n[parentId] = n[parentId] || 1; // chọn phụ kiện thì tự chọn hàng chính đi kèm
+    }
     else {
       delete n[id];
       for (const a of also) delete n[a.id];
@@ -43,7 +46,7 @@ function ItemsPicker({ products, value, onChange }: { products: Product[]; value
     return (
       <div key={p.id} className={`flex items-center gap-3 px-3 py-2 ${accessory ? 'pl-9' : ''}`}>
         <label className="flex flex-1 items-center gap-2 text-sm cursor-pointer">
-          <input type="checkbox" className="size-4 accent-ink" checked={on} onChange={(e) => toggle(p.id, e.target.checked, 1, p.accessories)} disabled={accessory && !value[parent!.id]} />
+          <input type="checkbox" className="size-4 accent-ink" checked={on} onChange={(e) => toggle(p.id, e.target.checked, 1, accessory ? [] : p.accessories, parent?.id)} />
           <span className={accessory ? '' : 'font-medium text-ink'}>{p.name}</span>
           {p.model && <span className="text-muted tabular">{p.model}</span>}
         </label>
@@ -61,7 +64,7 @@ function ItemsPicker({ products, value, onChange }: { products: Product[]; value
       {products.map((p) => (
         <div key={p.id}>
           {row(p)}
-          {!!value[p.id] && p.accessories?.length ? (
+          {p.accessories?.length ? (
             <div className="border-t border-dashed border-line bg-paper/60">
               <div className="px-9 pt-2 text-xs font-medium text-muted">Phụ kiện đi kèm</div>
               {p.accessories.map((a) => row(a, true, p))}
@@ -177,6 +180,8 @@ export function TaskFormPage() {
   const defaultsDiffer = !!customer && !!ownerNow && (customer.defaultOwnerId !== ownerNow || [...customer.defaultCollaboratorIds].sort().join() !== [...collabs.filter((c) => c !== ownerNow), ...assignees.filter((a) => a !== ownerNow)].sort().join());
 
   const type = ref.types.find((t: any) => t.id === f.taskTypeId);
+  /** Chỉ công việc sản xuất mới chọn khách hàng và hàng hóa */
+  const isProduction = !!type?.isProduction;
   const products = useQuery({ queryKey: ['products', f.taskTypeId], queryFn: () => api.get<Product[]>('/products', { taskTypeId: f.taskTypeId }), enabled: !!f.taskTypeId && !existing.data?.parentTaskId });
   const workers = useMemo(() => {
     if (kind === 'USER') return assignees;
@@ -197,8 +202,8 @@ export function TaskFormPage() {
     const common = {
       title: f.title, priorityId: f.priorityId, description: f.description || undefined, internalNote: f.internalNote || undefined,
       startDate: f.startDate ? new Date(f.startDate).toISOString() : undefined, dueAt: new Date(f.dueAt).toISOString(),
-      items: products.data?.length || existing.data?.items?.length ? selectedItems(products.data ?? [], items) : undefined,
-      customFields: f.customFields, customerId: customerId || (editing && existing.data?.customerId ? null : undefined), supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
+      items: isProduction && products.data?.length ? selectedItems(products.data ?? [], items) : editing && existing.data?.items?.length && !isProduction ? [] : undefined,
+      customFields: f.customFields, customerId: isProduction && customerId ? customerId : editing && existing.data?.customerId ? null : undefined, supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
     };
     setBusy(true);
     try {
@@ -256,7 +261,17 @@ export function TaskFormPage() {
       <ErrorBox error={err} />
 
       <Section title="Nội dung công việc">
-        {!existing.data?.parentTaskId && (
+        <Field label="Loại công việc" required hint={type?.description}>
+          <select className="input" value={f.taskTypeId} onChange={(e) => { set('taskTypeId', e.target.value); if (!ref.types.find((t: any) => t.id === e.target.value)?.isProduction && customerId) applyCustomer(''); }} disabled={editing} required>
+            {ref.types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Mức độ ưu tiên" required>
+          <select className="input" value={f.priorityId} onChange={(e) => set('priorityId', e.target.value)} required>
+            {ref.priorities.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </Field>
+        {isProduction && !existing.data?.parentTaskId && (
           <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? 'Sau khi sản xuất xong, đơn tự chuyển phòng kế toán để xuất hóa đơn' : 'Bỏ trống nếu không phải đơn hàng'}>
             <div className="flex gap-2">
               <select className="input" value={customerId} onChange={(e) => applyCustomer(e.target.value)} aria-label="Khách hàng">
@@ -271,20 +286,10 @@ export function TaskFormPage() {
         <Field label="Tên công việc" required className="sm:col-span-2">
           <input className="input" value={f.title} onChange={(e) => set('title', e.target.value)} required minLength={3} maxLength={300} />
         </Field>
-        <Field label="Loại công việc" required hint={type?.description}>
-          <select className="input" value={f.taskTypeId} onChange={(e) => set('taskTypeId', e.target.value)} disabled={editing} required>
-            {ref.types.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Mức độ ưu tiên" required>
-          <select className="input" value={f.priorityId} onChange={(e) => set('priorityId', e.target.value)} required>
-            {ref.priorities.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </Field>
         <Field label="Nội dung và mô tả chi tiết" className="sm:col-span-2">
           <textarea className="textarea min-h-32" value={f.description} onChange={(e) => set('description', e.target.value)} />
         </Field>
-        {(products.data?.length ?? 0) > 0 && (
+        {isProduction && (products.data?.length ?? 0) > 0 && (
           <div className="sm:col-span-2">
             <span className="label">Hàng hóa và phụ kiện</span>
             <ItemsPicker products={products.data!} value={items} onChange={setItems} />

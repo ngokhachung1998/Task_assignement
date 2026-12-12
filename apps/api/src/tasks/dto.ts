@@ -92,8 +92,15 @@ export class TransferDto {
   @IsUUID() toUserId: string;
   @IsString() @MinLength(3) @MaxLength(2000) reason: string;
 }
+export class ItemDoneDto {
+  @IsUUID() productId: string;
+  @IsInt() @Min(0) @Max(1000000) doneQuantity: number;
+}
+
 export class ProgressDto {
   @IsInt() @Min(0) @Max(100) percent: number;
+  /** Số lượng đã hoàn thành theo từng mục hàng hóa; có thì % tiến độ tính theo số lượng */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => ItemDoneDto) itemsDone?: ItemDoneDto[];
   @IsString() @MinLength(3) @MaxLength(10000) content: string;
   @IsOptional() @IsString() @MaxLength(5000) difficulties?: string;
   @IsOptional() @IsString() @MaxLength(5000) supportRequest?: string;

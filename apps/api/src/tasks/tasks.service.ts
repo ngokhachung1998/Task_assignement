@@ -10,6 +10,7 @@ import { ScopeService } from '../common/scope.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RemindersService } from '../notifications/reminders.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { isProductionType, SettingsService } from '../settings/settings.service';
 import { CreateTaskDto, TaskListQuery, UpdateTaskDto } from './dto';
 import { OPEN_STATUSES, TaskAccess, TaskAccessService } from './task-access.service';
 
@@ -50,6 +51,7 @@ export class TasksService {
     private audit: AuditService,
     private notifications: NotificationsService,
     private reminders: RemindersService,
+    private settings: SettingsService,
   ) {}
 
   // ======================= MÃ CÔNG VIỆC =======================
@@ -206,6 +208,7 @@ export class TasksService {
     const customFields = this.validateCustomFields(taskType.fields, dto.customFields);
     const items = parentTaskId ? [] : await this.resolveItems(dto.taskTypeId, dto.items);
     if (dto.customerId && !parentTaskId) {
+      if (!isProductionType(await this.settings.get('orders'), taskType)) throw badRequest('Chỉ công việc sản xuất mới chọn khách hàng', 'NOT_PRODUCTION');
       const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
       if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
     }
@@ -536,12 +539,17 @@ export class TasksService {
     }
     if (dto.reminderDays) data.reminderOffsets = dto.reminderDays.map((d) => d * 1440);
     if (dto.items && !before.parentTaskId) {
-      data.items = (await this.resolveItems(before.taskTypeId, dto.items)) as Prisma.InputJsonValue;
+      // Giữ số lượng đã hoàn thành của các mục còn giữ lại
+      const prevDone = new Map(((before.items as unknown as { productId: string; doneQuantity?: number }[]) ?? []).map((i) => [i.productId, i.doneQuantity]));
+      data.items = (await this.resolveItems(before.taskTypeId, dto.items)).map((i) =>
+        prevDone.get(i.productId) ? { ...i, doneQuantity: Math.min(prevDone.get(i.productId)!, i.quantity) } : i,
+      ) as Prisma.InputJsonValue;
       if (JSON.stringify(data.items) !== JSON.stringify(before.items)) changes.items = { from: before.items, to: data.items };
       else delete data.items;
     }
     if (dto.customerId !== undefined && dto.customerId !== before.customerId && !before.parentTaskId) {
       if (dto.customerId) {
+        if (!isProductionType(await this.settings.get('orders'), before.taskType)) throw badRequest('Chỉ công việc sản xuất mới chọn khách hàng', 'NOT_PRODUCTION');
         const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
         if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
         data.customerId = dto.customerId;

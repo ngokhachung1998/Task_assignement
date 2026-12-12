@@ -99,7 +99,7 @@ function ContentTab({ t }: { t: any }) {
           <h3 className="mb-2 text-sm font-semibold text-muted">Hàng hóa và phụ kiện</h3>
           <table className="w-full overflow-hidden rounded-md border border-line text-sm">
             <thead className="bg-paper text-left text-xs text-muted">
-              <tr><th className="px-3 py-2 font-medium">Tên hàng</th><th className="px-3 py-2 font-medium">Mã / model</th><th className="px-3 py-2 text-right font-medium">Số lượng</th></tr>
+              <tr><th className="px-3 py-2 font-medium">Tên hàng</th><th className="px-3 py-2 font-medium">Mã / model</th><th className="px-3 py-2 text-right font-medium">Số lượng</th><th className="px-3 py-2 text-right font-medium">Đã xong</th></tr>
             </thead>
             <tbody className="divide-y divide-line">
               {t.items.map((i: any) => (
@@ -107,6 +107,9 @@ function ContentTab({ t }: { t: any }) {
                   <td className={clsx('px-3 py-2', i.parentProductId ? 'pl-8 text-lead' : 'font-medium text-ink')}>{i.parentProductId && <span className="text-muted">+ </span>}{i.name}</td>
                   <td className="px-3 py-2 text-muted tabular">{i.model ?? ''}</td>
                   <td className="px-3 py-2 text-right tabular">{i.quantity} <span className="text-muted">{i.unit}</span></td>
+                  <td className={clsx('px-3 py-2 text-right tabular', (i.doneQuantity ?? 0) >= i.quantity ? 'font-medium text-jade' : 'text-muted')}>
+                    {(i.doneQuantity ?? 0) >= i.quantity ? <span className="inline-flex items-center gap-1"><CheckCircle2 className="size-4" /> Xong</span> : `${i.doneQuantity ?? 0}/${i.quantity}`}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -171,6 +174,13 @@ function ProgressTab({ t }: { t: any }) {
   const list = useQuery({ queryKey: ['progress', t.id], queryFn: () => api.get(`/tasks/${t.id}/progress`) });
   const upload = useUploader(t.id);
   const [form, setForm] = useState({ percent: t.progressPercent, content: '', difficulties: '', supportRequest: '', result: '' });
+  const items: any[] = t.items ?? [];
+  const [done, setDone] = useState<Record<string, number>>(() => Object.fromEntries(items.map((i) => [i.productId, i.doneQuantity ?? 0])));
+  useEffect(() => setDone(Object.fromEntries((t.items ?? []).map((i: any) => [i.productId, i.doneQuantity ?? 0]))), [t.items]);
+  const totalQty = items.reduce((s, i) => s + i.quantity, 0);
+  const itemPercent = totalQty ? Math.round((items.reduce((s, i) => s + Math.min(done[i.productId] ?? 0, i.quantity), 0) / totalQty) * 100) : null;
+  const changedItems = items.filter((i) => (done[i.productId] ?? 0) !== (i.doneQuantity ?? 0));
+  const setDoneQty = (id: string, q: number, max: number) => setDone({ ...done, [id]: Math.max(0, Math.min(max, Math.floor(q) || 0)) });
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
@@ -181,7 +191,15 @@ function ProgressTab({ t }: { t: any }) {
     try {
       const ids: string[] = [];
       for (const f of files) ids.push((await upload(f, 'EXECUTION')).versionId);
-      await api.post(`/tasks/${t.id}/progress`, { ...form, difficulties: form.difficulties || undefined, supportRequest: form.supportRequest || undefined, result: form.result || undefined, attachmentVersionIds: ids });
+      const summary = changedItems.map((i) => `${i.name}: ${done[i.productId] ?? 0}/${i.quantity} ${i.unit}`).join('; ');
+      const content = form.content.trim() || (summary ? `Cập nhật hàng hóa đã xong: ${summary}` : '');
+      if (content.length < 3) throw new Error('Vui lòng nhập nội dung báo cáo tiến độ');
+      await api.post(`/tasks/${t.id}/progress`, {
+        ...form,
+        content,
+        percent: itemPercent ?? form.percent,
+        itemsDone: items.length ? items.map((i) => ({ productId: i.productId, doneQuantity: done[i.productId] ?? 0 })) : undefined,
+        difficulties: form.difficulties || undefined, supportRequest: form.supportRequest || undefined, result: form.result || undefined, attachmentVersionIds: ids });
       setForm({ ...form, content: '', difficulties: '', supportRequest: '', result: '' });
       setFiles([]);
       qc.invalidateQueries({ queryKey: ['task', t.id] });
@@ -197,10 +215,37 @@ function ProgressTab({ t }: { t: any }) {
     <div className="space-y-5">
       {t.can.updateProgress && (
         <form onSubmit={submit} className="space-y-3 rounded-lg border border-line bg-ink-50/30 p-4">
-          <Field label={`Phần trăm hoàn thành: ${form.percent}%`}>
-            <input type="range" min={0} max={100} step={5} value={form.percent} onChange={(e) => setForm({ ...form, percent: Number(e.target.value) })} className="w-full accent-ink" aria-label="Phần trăm hoàn thành" />
-          </Field>
-          <Field label="Báo cáo tiến độ" required><textarea className="textarea" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} required minLength={3} /></Field>
+          {items.length > 0 ? (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between text-sm"><span className="label mb-0">Hàng hóa đã hoàn thành</span><span className="font-semibold tabular text-ink">{itemPercent}%</span></div>
+              <div className="divide-y divide-line rounded-md border border-line bg-white">
+                {items.map((i) => {
+                  const d = done[i.productId] ?? 0;
+                  const full = d >= i.quantity;
+                  return (
+                    <div key={i.productId} className={clsx('flex flex-wrap items-center gap-3 px-3 py-2', i.parentProductId && 'pl-8')}>
+                      <label className="flex min-w-40 flex-1 items-center gap-2 text-sm cursor-pointer">
+                        <input type="checkbox" className="size-4 accent-jade" checked={full} onChange={(e) => setDoneQty(i.productId, e.target.checked ? i.quantity : 0, i.quantity)} aria-label={`${i.name} hoàn thành`} />
+                        <span className={clsx(i.parentProductId ? '' : 'font-medium text-ink', full && 'text-jade')}>{i.name}</span>
+                        {i.model && <span className="text-muted tabular">{i.model}</span>}
+                      </label>
+                      <span className="flex items-center gap-1.5 text-sm">
+                        <span className="text-muted">Đã xong</span>
+                        <input type="number" min={0} max={i.quantity} className="input min-h-9 w-20 text-right tabular" value={d} onChange={(e) => setDoneQty(i.productId, Number(e.target.value), i.quantity)} aria-label={`Số lượng ${i.name} đã xong`} />
+                        <span className="w-16 text-muted tabular">/ {i.quantity} {i.unit}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-1 text-xs text-muted">Phần trăm tiến độ tính theo tổng số lượng đã xong.</p>
+            </div>
+          ) : (
+            <Field label={`Phần trăm hoàn thành: ${form.percent}%`}>
+              <input type="range" min={0} max={100} step={5} value={form.percent} onChange={(e) => setForm({ ...form, percent: Number(e.target.value) })} className="w-full accent-ink" aria-label="Phần trăm hoàn thành" />
+            </Field>
+          )}
+          <Field label="Báo cáo tiến độ" required={!items.length} hint={items.length ? 'Bỏ trống thì hệ thống tự ghi các mục đã cập nhật' : undefined}><textarea className="textarea" value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} required={!items.length} minLength={3} /></Field>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Khó khăn, vướng mắc"><textarea className="textarea min-h-20" value={form.difficulties} onChange={(e) => setForm({ ...form, difficulties: e.target.value })} /></Field>
             <Field label="Đề xuất hỗ trợ"><textarea className="textarea min-h-20" value={form.supportRequest} onChange={(e) => setForm({ ...form, supportRequest: e.target.value })} /></Field>

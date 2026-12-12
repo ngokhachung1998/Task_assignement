@@ -73,6 +73,7 @@ function SettingsSection<T extends Record<string, any>>({ k, title, desc, initia
       await api.put(`/settings/${k}`, transform ? transform(v) : v);
       toast(`Đã lưu ${title.toLowerCase()}`);
       qc.invalidateQueries({ queryKey: ['settings'] });
+      if (k === 'orders') qc.invalidateQueries({ queryKey: ['task-types'] });
     } catch (e) {
       setErr(e);
     } finally {
@@ -139,6 +140,7 @@ const nums = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean).ma
 function GeneralTab() {
   const q = useSettings();
   const departments = useQuery({ queryKey: ['departments'], queryFn: () => api.get('/departments'), staleTime: 300000 });
+  const types = useQuery({ queryKey: ['task-types'], queryFn: () => api.get('/config/task-types'), staleTime: 300000 });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorBox error={q.error} />;
   const s = q.data;
@@ -183,6 +185,17 @@ function GeneralTab() {
                 <option value="">— Tự động —</option>
                 {(departments.data ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
+            </Field>
+            <Field label="Loại công việc sản xuất" hint="Chỉ những loại này mới chọn khách hàng, hàng hóa khi giao việc. Bỏ trống: loại có tên Sản xuất" className="sm:col-span-2">
+              <div className="grid gap-1.5 sm:grid-cols-3">
+                {(types.data ?? []).map((t: any) => (
+                  <label key={t.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" className="size-4 accent-ink" checked={(v.productionTaskTypeIds ?? []).includes(t.id)}
+                      onChange={(e) => set({ productionTaskTypeIds: e.target.checked ? [...(v.productionTaskTypeIds ?? []), t.id] : (v.productionTaskTypeIds ?? []).filter((x: string) => x !== t.id) })} />
+                    {t.name}
+                  </label>
+                ))}
+              </div>
             </Field>
             <label className="flex items-center gap-2 self-end pb-2 text-sm">
               <input type="checkbox" className="size-4 accent-ink" checked={v.autoHandoverOnComplete} onChange={(e) => set({ autoHandoverOnComplete: e.target.checked })} />

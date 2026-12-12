@@ -670,6 +670,14 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
   let htv: string;
   let orderId: string;
 
+  it('chỉ loại công việc sản xuất mới có cờ isProduction (cấu hình được)', async () => {
+    const before = await as('tp.kinhdoanh').get('/config/task-types');
+    expect(before.body.every((t: any) => t.isProduction === false)).toBe(true);
+    await as('admin').put('/settings/orders', { productionTaskTypeIds: [ids.THUONG_XUYEN] }).expect(200);
+    const after = await as('tp.kinhdoanh').get('/config/task-types');
+    expect(after.body.filter((t: any) => t.isProduction).map((t: any) => t.id)).toEqual([ids.THUONG_XUYEN]);
+  });
+
   it('thêm khách hàng; mã viết tắt không được trùng', async () => {
     const r = await as('tp.kinhdoanh').post('/customers', { code: 'htv', name: 'Đài truyền hình HTV', defaultOwnerId: ids['nv.nam'], defaultCollaboratorIds: [ids['nv.linh'], ids['nv.nam']] });
     expect(r.status).toBe(201);
@@ -687,6 +695,8 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(r.body.customer.code).toBe('HTV');
     expect(r.body.orderStage).toBe('PRODUCTION');
     await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc không phải đơn hàng' })).expect(201);
+    const notProd = await as('tp.kinhdoanh').post('/tasks', baseTask({ taskTypeId: ids.CAN_BAO_CAO, customerId: htv }));
+    expect(notProd.body.code).toBe('NOT_PRODUCTION');
     const l = await as('tp.kinhdoanh').get(`/tasks?view=all&customerId=${htv}`);
     expect(l.body.items.map((x: any) => x.id)).toEqual([orderId]);
     expect(l.body.items[0].customer.name).toBe('Đài truyền hình HTV');
@@ -813,5 +823,13 @@ describe('Khách hàng tối giản và danh mục hàng hóa theo loại công 
     const u = await as('tp.kinhdoanh').put(`/tasks/${t.body.id}`, { rowVersion: t.body.rowVersion, items: [{ productId: main.body.id, quantity: 5 }] });
     expect(u.status).toBe(200);
     expect(u.body.items).toEqual([expect.objectContaining({ name: 'Cụm thu', quantity: 5, unit: 'Bộ' })]);
+    // tiến độ theo số lượng từng mục
+    await as('tp.kinhdoanh').put(`/tasks/${t.body.id}`, { rowVersion: u.body.rowVersion, items: [{ productId: main.body.id, quantity: 4 }, { productId: anten.body.id, quantity: 4 }] }).expect(200);
+    await as('nv.nam').post(`/tasks/${t.body.id}/accept`).expect(200);
+    const p = await as('nv.nam').post(`/tasks/${t.body.id}/progress`, { percent: 0, content: 'Đã lắp 2 cụm, xong anten', itemsDone: [{ productId: main.body.id, doneQuantity: 2 }, { productId: anten.body.id, doneQuantity: 99 }] });
+    expect(p.status).toBe(201);
+    expect(p.body.progressPercent).toBe(75);
+    expect(p.body.items.map((i: any) => i.doneQuantity)).toEqual([2, 4]);
+    expect((await as('nv.nam').post(`/tasks/${t.body.id}/progress`, { percent: 0, content: 'x x x', itemsDone: [{ productId: tu.body.id, doneQuantity: 1 }] })).status).toBe(400);
   });
 });

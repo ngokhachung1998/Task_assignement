@@ -121,6 +121,11 @@ export class SettingsController {
       const id = String((patch as any).accountingDepartmentId);
       if (!/^[0-9a-f-]{36}$/i.test(id) || !(await this.prisma.department.findUnique({ where: { id } }))) throw badRequest('Phòng ban không tồn tại');
     }
+    if (k === 'orders' && (patch as any).productionTaskTypeIds) {
+      const ids = [...new Set((patch as any).productionTaskTypeIds as unknown[])].map(String);
+      if (ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x)) || (await this.prisma.taskType.count({ where: { id: { in: ids } } })) !== ids.length) throw badRequest('Loại công việc không tồn tại');
+      (patch as any).productionTaskTypeIds = ids;
+    }
     const result = await this.settings.set(k, patch as any, u.id);
     const logged = { ...patch };
     if ('password' in logged) logged.password = '***';
