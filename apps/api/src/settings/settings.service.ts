@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS: SettingsShape = {
   reminders: { defaultOffsetsDays: [1, 3, 5], overdueHour: 8 },
   security: { maxFailedLogins: 5, lockMinutes: 15, sessionHours: 12, rememberDays: 30 },
   smtp: { enabled: false, host: '', port: 587, secure: false, user: '', password: '', fromName: 'Hệ thống giao việc', fromEmail: '' },
-  orders: { accountingDepartmentId: '', autoHandoverOnComplete: true, productionTaskTypeIds: [] },
+  orders: { accountingDepartmentId: '', autoHandoverOnComplete: false, productionTaskTypeIds: [] },
 };
 
 type Key = keyof SettingsShape;

@@ -45,7 +45,7 @@ export function TaskDetailPage() {
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <StatusBadge status={t.status} rework={t.isRework} />
             <PriorityTag p={t.priority} />
-            <OrderStageBadge stage={t.orderStage} />
+            <OrderStageBadge stage={t.orderStage} status={t.status} />
             {t.isOverdue && <span className="text-sm font-medium text-seal">Quá hạn {fRelative(t.dueAt).replace('trước', '')}</span>}
           </div>
         </header>
@@ -728,10 +728,11 @@ function OrderCard({ t }: { t: any }) {
   const [err, setErr] = useState<unknown>(null);
   const can = t.can;
   const stage = t.orderStage as 'PRODUCTION' | 'AWAITING_INVOICE' | 'INVOICED';
-  const rank = { PRODUCTION: 0, AWAITING_INVOICE: 2, INVOICED: 3 }[stage];
+  const ready = stage === 'PRODUCTION' && t.status === 'COMPLETED';
+  const rank = ready ? 1 : { PRODUCTION: 0, AWAITING_INVOICE: 2, INVOICED: 3 }[stage];
   const steps = [
     { label: 'Đang sản xuất', meta: null as string | null },
-    { label: 'Hoàn thành sản xuất', meta: t.productionDoneAt ? `${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : null },
+    { label: ready ? 'Sản xuất xong, chưa chuyển kế toán' : 'Hoàn thành sản xuất', meta: t.productionDoneAt ? `${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : ready ? `Duyệt ${fDateTime(t.completedAt)}` : null },
     { label: 'Chờ xuất hóa đơn', meta: null },
     { label: 'Đã xuất hóa đơn', meta: t.invoicedAt ? `${fDate(t.invoicedAt)}${t.invoiceNo ? ` · Số ${t.invoiceNo}` : ''}${t.invoicedByName ? ` · ${t.invoicedByName}` : ''}` : null },
   ];
@@ -793,7 +794,7 @@ function OrderCard({ t }: { t: any }) {
       >
         <ErrorBox error={err} />
         <p className="text-sm">Đơn hàng {t.code} của <b className="font-medium">{t.customer?.name}</b> sẽ chuyển sang <b className="font-medium">Chờ xuất hóa đơn</b> và phòng kế toán nhận thông báo ngay.</p>
-        {t.status !== 'COMPLETED' && <p className="mt-2 text-sm text-muted">Nếu đi theo quy trình phê duyệt, đơn sẽ tự chuyển kế toán khi được duyệt hoàn thành, không cần bấm nút này.</p>}
+        <p className="mt-2 text-sm text-muted">Khách hàng gộp nhiều đơn: chờ đủ đơn rồi mới chuyển, kế toán xuất một hóa đơn cho các đơn đó.</p>
       </Modal>
       <Modal
         open={dlg === 'invoice'}

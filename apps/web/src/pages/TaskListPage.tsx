@@ -5,8 +5,8 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar, CustomerTag, Empty, ErrorBox, OrderStageBadge, PageHeader, Pagination, PriorityTag, Progress, Spinner, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fDue, ORDER_STAGE, STATUS } from '../lib/format';
-import { Customer, OrderStage, Paged, PERM, TaskListItem, TaskStatus } from '../lib/types';
+import { fDue, ORDER_READY, ORDER_STAGE, STATUS } from '../lib/format';
+import { Customer, Paged, PERM, TaskListItem, TaskStatus } from '../lib/types';
 
 const VIEWS = {
   my: { title: 'Công việc của tôi', sub: 'Việc bạn đang chịu trách nhiệm hoặc phối hợp, chưa kết thúc' },
@@ -144,7 +144,10 @@ export function TaskListPage() {
               <select className="input" value={sp.get('orderStage') ?? ''} onChange={(e) => set('orderStage', e.target.value || undefined)} aria-label="Giai đoạn đơn hàng">
                 <option value="">Mọi giai đoạn đơn hàng</option>
                 <option value="ORDER">Chỉ đơn hàng</option>
-                {(Object.keys(ORDER_STAGE) as OrderStage[]).map((k) => <option key={k} value={k}>{ORDER_STAGE[k].label}</option>)}
+                <option value="PRODUCTION">{ORDER_STAGE.PRODUCTION.label}</option>
+                <option value="READY">{ORDER_READY.label}</option>
+                <option value="AWAITING_INVOICE">{ORDER_STAGE.AWAITING_INVOICE.label}</option>
+                <option value="INVOICED">{ORDER_STAGE.INVOICED.label}</option>
                 <option value="NONE">Không phải đơn hàng</option>
               </select>
             )}
@@ -204,7 +207,7 @@ export function TaskListPage() {
                             {t.customer ? (
                               <div className="space-y-1">
                                 <CustomerTag c={t.customer} full />
-                                <div><OrderStageBadge stage={t.orderStage} /></div>
+                                <div><OrderStageBadge stage={t.orderStage} status={t.status} /></div>
                               </div>
                             ) : <span className="text-xs text-muted">—</span>}
                           </td>
@@ -227,7 +230,7 @@ export function TaskListPage() {
               {q.data.items.map((t) => (
                 <li key={t.id} className="border-t border-line first:border-t-0">
                   <Link to={`/tasks/${t.id}`} className="block px-4 py-3 active:bg-ink-50">
-                    {t.customer && <div className="mb-1 flex flex-wrap items-center gap-2"><CustomerTag c={t.customer} full /><OrderStageBadge stage={t.orderStage} /></div>}
+                    {t.customer && <div className="mb-1 flex flex-wrap items-center gap-2"><CustomerTag c={t.customer} full /><OrderStageBadge stage={t.orderStage} status={t.status} /></div>}
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium text-ink">{t.title}</span>
                       <PriorityTag p={t.priority} />

@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X, type LucideIcon } from 'lucide-react';
 import { cloneElement, createContext, isValidElement, ReactElement, ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { avatarUrl, useAvatars } from '../lib/avatars';
-import { ORDER_STAGE, STATUS } from '../lib/format';
+import { ORDER_READY, ORDER_STAGE, STATUS } from '../lib/format';
 import type { OrderStage, Priority, TaskStatus, UserLite } from '../lib/types';
 
 // ---------------- Trạng thái, ưu tiên, tiến độ ----------------
@@ -24,9 +24,10 @@ export function StatusBadge({ status, rework }: { status: TaskStatus; rework?: b
 }
 
 /** Nhãn giai đoạn đơn hàng (Đang sản xuất / Chờ xuất hóa đơn / Đã xuất hóa đơn) */
-export function OrderStageBadge({ stage }: { stage: OrderStage | null | undefined }) {
+export function OrderStageBadge({ stage, status }: { stage: OrderStage | null | undefined; status?: TaskStatus }) {
   if (!stage) return null;
-  const s = ORDER_STAGE[stage];
+  // Đã duyệt hoàn thành nhưng chưa chuyển kế toán (ví dụ chờ gộp nhiều đơn)
+  const s = stage === 'PRODUCTION' && status === 'COMPLETED' ? ORDER_READY : ORDER_STAGE[stage];
   return <span className={clsx('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', s.tone)}>{s.label}</span>;
 }
 

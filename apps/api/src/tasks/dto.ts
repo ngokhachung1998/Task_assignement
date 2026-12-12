@@ -129,8 +129,8 @@ export class TaskListQuery extends PageQuery {
   @IsOptional() @IsUUID() assigneeId?: string;
   @IsOptional() @IsUUID() assignerId?: string;
   @IsOptional() @IsUUID() customerId?: string;
-  /** Lọc theo giai đoạn đơn hàng; ORDER = mọi đơn hàng, NONE = việc không gắn khách hàng */
-  @IsOptional() @IsIn(['PRODUCTION', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
+  /** Lọc theo giai đoạn đơn hàng; READY = đã sản xuất xong, chưa chuyển kế toán; ORDER = mọi đơn hàng; NONE = không gắn khách hàng */
+  @IsOptional() @IsIn(['PRODUCTION', 'READY', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
   @IsOptional() @IsDateString() dueFrom?: string;
   @IsOptional() @IsDateString() dueTo?: string;
   @IsOptional() @Transform(toBool) @IsBoolean() overdue?: boolean;

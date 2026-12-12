@@ -382,6 +382,7 @@ export class TasksService {
     if (q.customerId) and.push({ customerId: q.customerId });
     if (q.orderStage === 'ORDER') and.push({ customerId: { not: null } });
     else if (q.orderStage === 'NONE') and.push({ customerId: null });
+    else if (q.orderStage === 'READY') and.push({ orderStage: 'PRODUCTION', status: 'COMPLETED' });
     else if (q.orderStage) and.push({ orderStage: q.orderStage as OrderStage });
     if (q.assigneeId) and.push({ participants: { some: { userId: q.assigneeId, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
     if (q.dueFrom) and.push({ dueAt: { gte: new Date(q.dueFrom) } });

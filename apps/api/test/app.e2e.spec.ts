@@ -709,7 +709,23 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect((await as('nv.lan').get(`/tasks/${orderId}`)).status).toBe(404);
   });
 
-  it('duyệt hoàn thành thì tự chuyển kế toán và báo cho phòng kế toán', async () => {
+  it('mặc định duyệt hoàn thành không tự chuyển kế toán; người phụ trách tự chuyển', async () => {
+    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV gộp', customerId: htv }));
+    await as('nv.nam').post(`/tasks/${r.body.id}/accept`).expect(200);
+    await as('nv.nam').post(`/tasks/${r.body.id}/submit`, { summary: 'Xong' }).expect(200);
+    await as('tp.kinhdoanh').post(`/tasks/${r.body.id}/approve`, {}).expect(200);
+    const t = await as('tp.kinhdoanh').get(`/tasks/${r.body.id}`);
+    expect(t.body.status).toBe('COMPLETED');
+    expect(t.body.orderStage).toBe('PRODUCTION');
+    expect(t.body.can.handoverProduction).toBe(true);
+    expect(await prisma.notification.count({ where: { taskId: r.body.id, type: 'ORDER_HANDOVER' } })).toBe(0);
+    const ready = await as('tp.kinhdoanh').get('/tasks?view=all&orderStage=READY');
+    expect(ready.body.items.map((x: any) => x.id)).toEqual([r.body.id]);
+    await as('tp.kinhdoanh').post(`/tasks/${r.body.id}/order/handover`).expect(200);
+  });
+
+  it('bật tự chuyển: duyệt hoàn thành thì tự chuyển kế toán và báo cho phòng kế toán', async () => {
+    await as('admin').put('/settings/orders', { autoHandoverOnComplete: true }).expect(200);
     await as('nv.nam').post(`/tasks/${orderId}/accept`).expect(200);
     await as('nv.nam').post(`/tasks/${orderId}/submit`, { summary: 'Đã sản xuất xong' }).expect(200);
     const ok = await as('tp.kinhdoanh').post(`/tasks/${orderId}/approve`, {});
@@ -725,6 +741,7 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(me.body.isAccountant).toBe(true);
     const inbox = await as('nv.lan').get('/tasks?view=invoice');
     expect(inbox.body.items.map((x: any) => x.id)).toContain(orderId);
+    await as('admin').put('/settings/orders', { autoHandoverOnComplete: false }).expect(200);
     const lan = await as('nv.lan').get(`/tasks/${orderId}`);
     expect(lan.status).toBe(200);
     expect(lan.body.can.invoice).toBe(true);
@@ -746,7 +763,7 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(u.body.orderStage).toBe('AWAITING_INVOICE');
     expect(u.body.invoiceNo).toBeNull();
     const counts = await as('tp.kinhdoanh').get('/customers');
-    expect(counts.body.find((c: any) => c.id === htv).orders.AWAITING_INVOICE).toBe(1);
+    expect(counts.body.find((c: any) => c.id === htv).orders.AWAITING_INVOICE).toBe(2);
   });
 
   it('chuyển kế toán bằng tay khi chưa qua phê duyệt', async () => {

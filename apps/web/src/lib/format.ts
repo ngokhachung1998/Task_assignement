@@ -17,6 +17,7 @@ export const ORDER_STAGE: Record<OrderStage, { label: string; tone: string }> = 
   AWAITING_INVOICE: { label: 'Chờ xuất hóa đơn', tone: 'bg-amber-50 text-amber ring-amber/25' },
   INVOICED: { label: 'Đã xuất hóa đơn', tone: 'bg-jade-50 text-jade ring-jade/20' },
 };
+export const ORDER_READY = { label: 'Sản xuất xong, chưa chuyển kế toán', tone: 'bg-plum-50 text-plum ring-plum/20' };
 /** Tên đơn hàng theo mẫu "Đơn hàng HTV 10/12/2026" */
 export const orderTitle = (code: string, d = new Date()) => `Đơn hàng ${code} ${format(d, 'dd/MM/yyyy')}`;
 export const OPEN: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'PENDING_APPROVAL', 'ON_HOLD'];
