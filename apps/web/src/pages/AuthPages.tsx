@@ -5,39 +5,58 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { ErrorBox, Field } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
+import { useOrg } from '../lib/org';
 
 function usePublic() {
   return useQuery({ queryKey: ['public-settings'], queryFn: () => api.get('/settings/public'), staleTime: 300000 });
 }
 
 function AuthShell({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
-  const pub = usePublic();
+  const { org, logo } = useOrg();
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <section className="relative hidden flex-col justify-between overflow-hidden bg-ink p-10 text-white lg:flex">
-        <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-md bg-white/10"><ListChecks className="size-5" /></span>
-          <span className="font-semibold">{pub.data?.org?.name ?? 'Hệ thống giao việc'}</span>
+        <div className="flex items-center gap-3">
+          <img src={logo} alt={`Logo ${org?.name ?? ''}`} className="size-14 rounded-xl bg-white object-contain p-1 shadow-sm" />
+          <span className="leading-tight">
+            <span className="block text-lg font-semibold">{org?.name ?? 'Hệ thống giao việc'}</span>
+            <span className="block text-sm text-white/65">Hệ thống quản lý giao việc nội bộ</span>
+          </span>
         </div>
         <div className="max-w-md">
           <p className="text-3xl font-semibold leading-snug">Giao việc rõ ràng. Theo dõi đến khi được duyệt.</p>
           <p className="mt-4 text-white/70">Mỗi công việc có người chịu trách nhiệm, thời hạn, tài liệu và dấu phê duyệt của người có thẩm quyền.</p>
         </div>
-        <div aria-hidden className="absolute -right-10 bottom-16 rotate-[-8deg] rounded-md border-[3px] border-white/15 px-6 py-3 text-4xl font-bold tracking-wide text-white/15">ĐÃ DUYỆT</div>
-        <p className="text-xs text-white/50">Phiếu giao việc điện tử · Nội bộ</p>
+        <div aria-hidden className="absolute -right-10 bottom-52 rotate-[-8deg] rounded-md border-[3px] border-white/15 px-6 py-3 text-4xl font-bold tracking-wide text-white/15">ĐÃ DUYỆT</div>
+        {org && (
+          <dl className="relative grid max-w-lg grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm text-white/70">
+            {org.address && (<><dt className="text-white/50">Địa chỉ</dt><dd>{org.address}</dd></>)}
+            {org.phone && (<><dt className="text-white/50">Điện thoại</dt><dd className="tabular">{org.phone}</dd></>)}
+            {org.taxCode && (<><dt className="text-white/50">Mã số thuế</dt><dd className="tabular">{org.taxCode}</dd></>)}
+            {org.email && (<><dt className="text-white/50">Email</dt><dd>{org.email}</dd></>)}
+          </dl>
+        )}
       </section>
       <section className="flex items-center justify-center bg-[radial-gradient(ellipse_at_top,var(--color-ink-50),transparent_60%)] px-5 py-10 lg:bg-none">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-2.5 lg:hidden">
-            <span className="flex size-10 items-center justify-center rounded-lg bg-ink text-white shadow-sm"><ListChecks className="size-5" aria-hidden /></span>
+            <img src={logo} alt="" className="size-12 rounded-lg object-contain ring-1 ring-line" />
             <span className="leading-tight">
-              <span className="block font-semibold text-ink">{pub.data?.org?.name ?? 'Hệ thống giao việc'}</span>
+              <span className="block font-semibold text-ink">{org?.name ?? 'Hệ thống giao việc'}</span>
               <span className="block text-xs text-muted">Quản lý công việc nội bộ</span>
             </span>
           </div>
           <h1 className="text-2xl font-semibold text-ink">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
           <div className="mt-6">{children}</div>
+          {org && (
+            <p className="mt-10 border-t border-line pt-4 text-xs leading-relaxed text-muted lg:hidden">
+              {org.address}
+              <br />
+              {[org.phone && `ĐT: ${org.phone}`, org.taxCode && `MST: ${org.taxCode}`].filter(Boolean).join(' · ')}
+              {org.email && <><br />{org.email}</>}
+            </p>
+          )}
         </div>
       </section>
     </div>

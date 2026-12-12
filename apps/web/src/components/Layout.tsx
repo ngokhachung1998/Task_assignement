@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, BarChart3, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
+  Bell, BarChart3, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fRelative } from '../lib/format';
+import { useOrg } from '../lib/org';
 import { connectSocket } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
@@ -16,6 +17,7 @@ interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean;
 
 export function Layout() {
   const { me, can, logout } = useAuth();
+  const { org, logo } = useOrg();
   const [drawer, setDrawer] = useState(false);
   const loc = useLocation();
   const qc = useQueryClient();
@@ -40,7 +42,7 @@ export function Layout() {
         qc.invalidateQueries({ queryKey: ['approval-count'] });
         if (n.taskId) qc.invalidateQueries({ queryKey: ['task', n.taskId] });
         toast(n.title);
-      }),
+      }, () => qc.invalidateQueries({ queryKey: ['online'] })),
     [qc, toast],
   );
 
@@ -66,10 +68,10 @@ export function Layout() {
   const sidebar = (
     <nav className="flex h-full flex-col bg-ink text-white" aria-label="Menu chính">
       <Link to="/" className="flex items-center gap-2.5 px-5 py-5">
-        <span className="flex size-9 items-center justify-center rounded-lg bg-white/12 ring-1 ring-white/15"><ListChecks className="size-5" aria-hidden /></span>
-        <span className="leading-tight">
-          <span className="block font-semibold tracking-tight">Giao việc</span>
-          <span className="block text-xs text-white/65">Quản lý công việc nội bộ</span>
+        <img src={logo} alt="" className="size-10 shrink-0 rounded-lg bg-white object-contain p-0.5 ring-1 ring-white/20" />
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate font-semibold tracking-tight">{org?.shortName || 'Giao việc'}</span>
+          <span className="block text-xs text-white/65">Quản lý giao việc nội bộ</span>
         </span>
       </Link>
       <div className="flex-1 overflow-y-auto px-3 pb-4">
@@ -148,14 +150,23 @@ export function Layout() {
           <input name="q" type="search" className="input bg-paper pl-9 focus:bg-white" placeholder="Tìm công việc theo tên hoặc mã…" aria-label="Tìm công việc" />
         </form>
         <Link to="/" className="flex flex-1 items-center gap-2 font-semibold text-ink sm:hidden">
-          <span className="flex size-7 items-center justify-center rounded-md bg-ink text-white"><ListChecks className="size-4" aria-hidden /></span>
-          Giao việc
+          <img src={logo} alt="" className="size-8 rounded-md object-contain ring-1 ring-line" />
+          <span className="truncate">{org?.shortName || 'Giao việc'}</span>
         </Link>
+        {can(PERM.USER_VIEW_ONLINE) && <OnlineUsers />}
         <NotificationBell unread={unread.data?.unread ?? 0} />
         <UserMenu name={me.fullName} sub={me.position?.name ?? me.roles[0]?.name} onLogout={logout} />
       </header>
       <main className="mx-auto max-w-[1400px] px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:pb-10">
         <Outlet />
+        {org && (
+          <footer className="mt-10 border-t border-line pt-4 text-xs leading-relaxed text-muted">
+            <span className="font-semibold text-lead">{org.name}</span>
+            {[org.taxCode && `MST: ${org.taxCode}`, org.address, org.phone && `ĐT: ${org.phone}`, org.email].filter(Boolean).map((x) => (
+              <span key={x as string}><span aria-hidden className="mx-2 text-line">|</span>{x}</span>
+            ))}
+          </footer>
+        )}
       </main>
       <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden" aria-label="Điều hướng nhanh">
         {bottom.map((b) => (
@@ -194,6 +205,56 @@ function useOutside(open: boolean, close: () => void) {
     return () => document.removeEventListener('mousedown', h);
   }, [open, close]);
   return ref;
+}
+
+interface OnlineUser { id: string; fullName: string; department: { name: string } | null; position: { name: string } | null; onlineSince: string }
+
+/** Người đang trực tuyến: hiển thị cho vai trò có quyền user.view_online */
+function OnlineUsers() {
+  const [open, setOpen] = useState(false);
+  const ref = useOutside(open, () => setOpen(false));
+  const q = useQuery({ queryKey: ['online'], queryFn: () => api.get<{ total: number; items: OnlineUser[] }>('/presence/online'), refetchInterval: 60000 });
+  const total = q.data?.total ?? 0;
+  return (
+    <div ref={ref} className="relative">
+      <button
+        className="btn-ghost relative min-h-11 gap-1.5 px-2.5"
+        onClick={() => setOpen((x) => !x)}
+        aria-label={`${total} người đang trực tuyến`}
+        aria-expanded={open}
+      >
+        <span className="relative">
+          <Users className="size-5" aria-hidden />
+          <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-jade ring-2 ring-white" aria-hidden />
+        </span>
+        <span className="hidden text-sm font-medium tabular sm:inline">{total}</span>
+      </button>
+      {open && (
+        <div className="pop-in absolute right-0 mt-2 w-[min(92vw,340px)] card shadow-xl">
+          <div className="border-b border-line px-4 py-2.5">
+            <span className="font-medium">Đang trực tuyến</span>
+            <span className="ml-2 text-sm text-muted tabular">{total} người</span>
+          </div>
+          <ul className="max-h-96 overflow-y-auto py-1">
+            {q.data?.items.map((u) => (
+              <li key={u.id} className="flex items-center gap-2.5 px-4 py-2">
+                <span className="relative">
+                  <Avatar name={u.fullName} size="sm" />
+                  <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-jade ring-2 ring-white" aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm">{u.fullName}</span>
+                  <span className="block truncate text-xs text-muted">{[u.position?.name, u.department?.name].filter(Boolean).join(', ') || '—'}</span>
+                </span>
+                <span className="shrink-0 text-xs text-muted" title="Trực tuyến từ">{fRelative(u.onlineSince)}</span>
+              </li>
+            ))}
+            {q.data && !q.data.items.length && <li className="px-4 py-6 text-center text-sm text-muted">Không có ai trực tuyến</li>}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function NotificationBell({ unread }: { unread: number }) {

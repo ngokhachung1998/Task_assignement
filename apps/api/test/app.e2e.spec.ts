@@ -380,3 +380,30 @@ describe('Dashboard, báo cáo, nhắc việc', () => {
     expect((await as('nv.nam').get('/notifications/unread-count')).body.unread).toBe(0);
   });
 });
+
+describe('Người trực tuyến và logo đơn vị', () => {
+  it('nhân viên không có quyền xem người trực tuyến, quản lý và quản trị viên thì có', async () => {
+    expect((await as('nv.nam').get('/presence/online')).status).toBe(403);
+    const r = await as('admin').get('/presence/online');
+    expect(r.status).toBe(200);
+    expect(Array.isArray(r.body.items)).toBe(true);
+    expect((await as('tp.kinhdoanh').get('/presence/online')).status).toBe(200);
+  });
+
+  it('logo công khai; chỉ nhận ảnh thật; thông tin đơn vị mặc định có mã số thuế', async () => {
+    const up = (who: string) => request(http).post('/api/v1/settings/logo').set('Authorization', `Bearer ${tokens[who]}`);
+    const pub = await request(http).get('/api/v1/settings/logo');
+    expect(pub.status).toBe(200);
+    expect(pub.headers['content-type']).toContain('image/');
+    const fake = await up('admin').attach('file', Buffer.from('không phải ảnh'), 'logo.png');
+    expect(fake.status).toBe(400);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    expect((await up('nv.nam').attach('file', png, 'logo.png')).status).toBe(403);
+    const ok = await up('admin').attach('file', png, 'logo.png');
+    expect(ok.status).toBe(201);
+    expect(ok.body.logoUrl).toContain('/api/v1/settings/logo?v=');
+    expect((await request(http).get('/api/v1/settings/logo')).headers['content-type']).toBe('image/png');
+    const info = await request(http).get('/api/v1/settings/public');
+    expect(info.body.org.taxCode).toBe('0109369980');
+  });
+});

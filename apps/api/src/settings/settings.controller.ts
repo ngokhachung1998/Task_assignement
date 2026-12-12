@@ -1,4 +1,8 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import type { Response } from 'express';
+import { createReadStream } from 'fs';
+import { memoryStorage } from 'multer';
 import { IsEmail, IsOptional } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
@@ -6,6 +10,9 @@ import { CurrentUser, Public, ReqMeta, RequestMeta, RequirePermission } from '..
 import { badRequest } from '../common/errors';
 import { P } from '../common/permissions';
 import { DEFAULT_SETTINGS, SettingsService } from './settings.service';
+
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const FileType = require('file-type');
 
 class TestMailDto {
   @IsOptional() @IsEmail() to?: string;
@@ -22,6 +29,38 @@ export class SettingsController {
     const org = await this.settings.get('org');
     const appearance = await this.settings.get('appearance');
     return { org, appearance, smtpEnabled: await this.settings.smtpReady() };
+  }
+
+  /** Logo đơn vị (công khai, dùng cho màn hình đăng nhập và favicon) */
+  @Public()
+  @Get('logo')
+  logo(@Res() res: Response) {
+    const { file, mime } = this.settings.logoFile();
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    createReadStream(file).pipe(res);
+  }
+
+  @RequirePermission(P.SETTINGS_MANAGE)
+  @Post('logo')
+  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }))
+  async uploadLogo(@UploadedFile() file: Express.Multer.File, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
+    if (!file) throw badRequest('Chưa chọn tệp logo');
+    const t: { ext: string } | undefined = await FileType.fromBuffer(file.buffer);
+    const ext = t?.ext === 'jpg' || t?.ext === 'png' || t?.ext === 'webp' ? t.ext : null;
+    if (!ext) throw badRequest('Logo phải là ảnh PNG, JPG hoặc WEBP, tối đa 2 MB');
+    const org = await this.settings.saveLogo(file.buffer, ext, u.id);
+    await this.audit.log({ actorId: u.id, action: 'settings.logo', entityType: 'setting', entityId: 'org', after: { logoUrl: org.logoUrl }, meta });
+    return org;
+  }
+
+  @RequirePermission(P.SETTINGS_MANAGE)
+  @Delete('logo')
+  async resetLogo(@CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
+    const org = await this.settings.resetLogo(u.id);
+    await this.audit.log({ actorId: u.id, action: 'settings.logo_reset', entityType: 'setting', entityId: 'org', meta });
+    return org;
   }
 
   /** Cấu hình tệp đính kèm, dùng cho form tải lên */

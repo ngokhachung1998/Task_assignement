@@ -2,10 +2,12 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'crypto';
 import * as nodemailer from 'nodemailer';
+import { promises as fsp, existsSync } from 'fs';
+import * as path from 'path';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface SettingsShape {
-  org: { name: string; shortName: string; address: string; phone: string; email: string; logoUrl: string };
+  org: { name: string; shortName: string; address: string; phone: string; email: string; taxCode: string; logoUrl: string };
   appearance: { primaryColor: string; defaultPageSize: number };
   files: { maxSizeMb: number; allowedExtensions: string[] };
   reminders: { defaultOffsetsDays: number[]; overdueHour: number };
@@ -14,7 +16,15 @@ export interface SettingsShape {
 }
 
 export const DEFAULT_SETTINGS: SettingsShape = {
-  org: { name: 'Đơn vị của bạn', shortName: 'TMS', address: '', phone: '', email: '', logoUrl: '' },
+  org: {
+    name: 'CÔNG TY TNHH QUẢNG BÁ VIỆT',
+    shortName: 'Quảng Bá Việt',
+    address: 'Tầng 1, số nhà 5A ngách 32/19 Phố Đông Tác, Phường Kim Liên, Thành phố Hà Nội',
+    phone: '0901735500',
+    email: 'vietbroadcast.vn@gmail.com',
+    taxCode: '0109369980',
+    logoUrl: '',
+  },
   appearance: { primaryColor: '#1F3A5F', defaultPageSize: 20 },
   files: {
     maxSizeMb: 25,
@@ -74,6 +84,29 @@ export class SettingsService {
       out[k] = v;
     }
     return out;
+  }
+
+  // ---------- Logo đơn vị ----------
+  private brandingDir() {
+    return path.join(path.resolve(process.env.STORAGE_DIR || './storage'), 'branding');
+  }
+  /** Đường dẫn và kiểu tệp logo đang dùng: logo tải lên, nếu chưa có thì logo mặc định đi kèm */
+  logoFile(): { file: string; mime: string } {
+    for (const [ext, mime] of [['png', 'image/png'], ['jpg', 'image/jpeg'], ['webp', 'image/webp']] as const) {
+      const f = path.join(this.brandingDir(), `logo.${ext}`);
+      if (existsSync(f)) return { file: f, mime };
+    }
+    return { file: path.resolve('assets/logo-default.jpg'), mime: 'image/jpeg' };
+  }
+  async saveLogo(buf: Buffer, ext: 'png' | 'jpg' | 'webp', userId: string) {
+    await fsp.mkdir(this.brandingDir(), { recursive: true });
+    for (const e of ['png', 'jpg', 'webp']) await fsp.rm(path.join(this.brandingDir(), `logo.${e}`), { force: true });
+    await fsp.writeFile(path.join(this.brandingDir(), `logo.${ext}`), buf);
+    return this.set('org', { logoUrl: `/api/v1/settings/logo?v=${Date.now()}` }, userId);
+  }
+  async resetLogo(userId: string) {
+    for (const e of ['png', 'jpg', 'webp']) await fsp.rm(path.join(this.brandingDir(), `logo.${e}`), { force: true });
+    return this.set('org', { logoUrl: '' }, userId);
   }
 
   async set<K extends Key>(key: K, patch: Partial<SettingsShape[K]>, userId: string) {

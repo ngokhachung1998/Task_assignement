@@ -9,6 +9,7 @@ import { badRequest, forbidden, notFound } from '../common/errors';
 import { PageQuery, paged } from '../common/pagination';
 import { P } from '../common/permissions';
 import { ScopeService } from '../common/scope.service';
+import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { PrismaService } from '../prisma/prisma.service';
 
 class UserQuery extends PageQuery {
@@ -66,7 +67,7 @@ const publicSelect = {
 
 @Controller('users')
 export class UsersController {
-  constructor(private prisma: PrismaService, private audit: AuditService, private scope: ScopeService) {}
+  constructor(private prisma: PrismaService, private audit: AuditService, private scope: ScopeService, private gateway: NotificationsGateway) {}
 
   private async resolveRoles(codes: string[]) {
     const roles = await this.prisma.role.findMany({ where: { code: { in: codes } } });
@@ -203,7 +204,10 @@ export class UsersController {
     const before = await this.prisma.user.findUnique({ where: { id } });
     if (!before) throw notFound('Không tìm thấy người dùng');
     const user = await this.prisma.user.update({ where: { id }, data: { accountStatus: dto.accountStatus, failedLoginCount: 0, lockedUntil: null }, select: publicSelect });
-    if (dto.accountStatus !== 'ACTIVE') await this.prisma.userSession.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+    if (dto.accountStatus !== 'ACTIVE') {
+      await this.prisma.userSession.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      this.gateway.disconnectUser(id);
+    }
     await this.audit.log({ actorId: u.id, action: 'user.status', entityType: 'user', entityId: id, before: { accountStatus: before.accountStatus }, after: dto, meta });
     return user;
   }
@@ -221,6 +225,7 @@ export class UsersController {
       this.prisma.userSession.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: new Date() } }),
       this.prisma.passwordResetRequest.updateMany({ where: { userId: id, handledAt: null }, data: { handledAt: new Date(), handledBy: u.id } }),
     ]);
+    this.gateway.disconnectUser(id);
     await this.audit.log({ actorId: u.id, action: 'user.reset_password', entityType: 'user', entityId: id, meta });
     return { temporaryPassword: password };
   }

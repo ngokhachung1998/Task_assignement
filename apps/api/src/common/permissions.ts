@@ -1,6 +1,7 @@
 /** Danh mục quyền chức năng. Phạm vi dữ liệu được xét riêng trong TaskScopeService. */
 export const PERMISSIONS = {
   USER_MANAGE: { code: 'user.manage', module: 'users', description: 'Quản lý tài khoản người dùng' },
+  USER_VIEW_ONLINE: { code: 'user.view_online', module: 'users', description: 'Xem danh sách người đang trực tuyến' },
   ROLE_MANAGE: { code: 'role.manage', module: 'roles', description: 'Quản lý vai trò và quyền' },
   ORG_MANAGE: { code: 'org.manage', module: 'org', description: 'Quản lý phòng ban, nhóm, chức vụ' },
   SETTINGS_MANAGE: { code: 'settings.manage', module: 'settings', description: 'Cấu hình hệ thống' },
@@ -29,7 +30,7 @@ export const ROLE_DEFAULTS: Record<string, { name: string; permissions: Permissi
   ADMIN: { name: 'Quản trị viên', permissions: Object.values(PERMISSIONS).map((p) => p.code) },
   MANAGER: {
     name: 'Lãnh đạo / Quản lý',
-    permissions: [P.TASK_CREATE, P.TASK_ASSIGN_SCOPE, P.TASK_TRANSFER, P.REPORT_VIEW, P.REPORT_EXPORT],
+    permissions: [P.TASK_CREATE, P.TASK_ASSIGN_SCOPE, P.TASK_TRANSFER, P.REPORT_VIEW, P.REPORT_EXPORT, P.USER_VIEW_ONLINE],
   },
   EMPLOYEE: { name: 'Nhân viên', permissions: [] },
 };
