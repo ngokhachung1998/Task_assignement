@@ -39,6 +39,20 @@ export function Layout() {
     [qc, toast, onChat, me?.id],
   );
 
+  useEffect(
+    () =>
+      subscribe('avatar', (p: { userId: string; version: number | null }) =>
+        qc.setQueryData<Record<string, number>>(['avatars'], (m) => {
+          if (!m) return m;
+          const next = { ...m };
+          if (p.version) next[p.userId] = p.version;
+          else delete next[p.userId];
+          return next;
+        }),
+      ),
+    [qc],
+  );
+
   useEffect(() => setDrawer(false), [loc.pathname]);
   useEffect(() => {
     if (!drawer) return;
@@ -121,7 +135,7 @@ export function Layout() {
         ))}
       </div>
       <div className="flex items-center gap-2.5 border-t border-white/10 px-5 py-3.5">
-        <Avatar name={me.fullName} />
+        <Avatar name={me.fullName} userId={me.id} />
         <span className="min-w-0 leading-tight">
           <span className="block truncate text-sm font-medium">{me.fullName}</span>
           <span className="block truncate text-xs text-white/60">{me.department?.name ?? me.roles.map((r) => r.name).join(', ')}</span>
@@ -168,7 +182,7 @@ export function Layout() {
         </Link>
         {can(PERM.USER_VIEW_ONLINE) && <OnlineUsers />}
         <NotificationBell unread={unread.data?.unread ?? 0} />
-        <UserMenu name={me.fullName} sub={me.position?.name ?? me.roles[0]?.name} onLogout={logout} />
+        <UserMenu name={me.fullName} userId={me.id} sub={me.position?.name ?? me.roles[0]?.name} onLogout={logout} />
       </header>
       <main className="mx-auto max-w-[1400px] px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:pb-10">
         <Outlet />
@@ -252,7 +266,7 @@ function OnlineUsers() {
             {q.data?.items.map((u) => (
               <li key={u.id} className="flex items-center gap-2.5 px-4 py-2">
                 <span className="relative">
-                  <Avatar name={u.fullName} size="sm" />
+                  <Avatar name={u.fullName} userId={u.id} size="sm" />
                   <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-jade ring-2 ring-white" aria-hidden />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -327,13 +341,13 @@ function NotificationBell({ unread }: { unread: number }) {
   );
 }
 
-function UserMenu({ name, sub, onLogout }: { name: string; sub?: string; onLogout: () => void }) {
+function UserMenu({ name, userId, sub, onLogout }: { name: string; userId: string; sub?: string; onLogout: () => void }) {
   const [open, setOpen] = useState(false);
   const ref = useOutside(open, () => setOpen(false));
   return (
     <div ref={ref} className="relative">
       <button className="flex min-h-11 items-center gap-2 rounded-md px-1.5 py-1 transition-colors duration-150 hover:bg-ink-50 cursor-pointer" onClick={() => setOpen((x) => !x)} aria-expanded={open} aria-label="Tài khoản">
-        <Avatar name={name} />
+        <Avatar name={name} userId={userId} />
         <span className="hidden text-left md:block">
           <span className="block text-sm font-medium leading-tight">{name}</span>
           <span className="block text-xs text-muted leading-tight">{sub}</span>

@@ -149,7 +149,7 @@ export function TaskListPage() {
                           </div>
                         </td>
                         <td className="td whitespace-nowrap">
-                          {owner && <span className="flex items-center gap-2"><Avatar name={owner.user.fullName} size="sm" />{owner.user.fullName}{others > 0 && <span className="text-xs text-muted">+{others}</span>}</span>}
+                          {owner && <span className="flex items-center gap-2"><Avatar name={owner.user.fullName} userId={owner.userId} size="sm" />{owner.user.fullName}{others > 0 && <span className="text-xs text-muted">+{others}</span>}</span>}
                         </td>
                         <td className="td whitespace-nowrap text-muted">{t.assigner.fullName}</td>
                         <td className={`td whitespace-nowrap tabular ${t.isOverdue ? 'font-medium text-seal' : ''}`}>{fDue(t.dueAt)}{t.isOverdue && <div className="text-xs">Quá hạn</div>}</td>

@@ -110,7 +110,7 @@ function RoomRow({ r, active, meId }: { r: RoomItem; active: boolean; meId: stri
   return (
     <li>
       <Link to={`/chat/${r.id}`} className={clsx('flex items-center gap-3 px-4 py-2.5 hover:bg-ink-50/60', active && 'bg-ink-50')}>
-        {r.type === 'GROUP' ? <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-white"><Users className="size-5" /></span> : <Avatar name={title} />}
+        {r.type === 'GROUP' ? <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink text-white"><Users className="size-5" /></span> : <Avatar name={title} userId={r.members.find((m) => m.id !== meId)?.id} size="lg" />}
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span className={clsx('truncate', r.unread ? 'font-semibold text-lead' : 'font-medium')}>{title}</span>
@@ -368,7 +368,7 @@ function Conversation({ roomId }: { roomId: string }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-3 border-b border-line px-3 py-2.5 sm:px-4">
           <Link to="/chat" className="btn-ghost min-h-10 px-2 lg:hidden" aria-label="Quay lại danh sách"><ArrowLeft className="size-5" /></Link>
-          {r.type === 'GROUP' ? <span className="grid size-10 place-items-center rounded-full bg-ink text-white"><Users className="size-5" /></span> : <Avatar name={title} />}
+          {r.type === 'GROUP' ? <span className="grid size-10 place-items-center rounded-full bg-ink text-white"><Users className="size-5" /></span> : <Avatar name={title} userId={other?.id} size="lg" />}
           <div className="min-w-0 flex-1">
             <h2 className="truncate font-semibold text-ink">{title}</h2>
             <p className="truncate text-xs text-muted">{r.type === 'GROUP' ? `${r.members.length} thành viên` : [other?.position?.name, other?.department?.name].filter(Boolean).join(', ')}</p>
@@ -391,7 +391,7 @@ function Conversation({ roomId }: { roomId: string }) {
                   <div className="my-2 text-center text-xs text-muted">{m.systemText}</div>
                 ) : (
                   <div className={clsx('group flex items-end gap-2', mine ? 'justify-end' : 'justify-start', groupStart ? 'mt-3' : 'mt-0.5')}>
-                    {!mine && <span className={clsx('w-8 shrink-0', !groupStart && 'invisible')}><Avatar name={byId.get(m.senderId!)?.fullName ?? '?'} size="sm" /></span>}
+                    {!mine && <span className={clsx('w-8 shrink-0', !groupStart && 'invisible')}><Avatar name={byId.get(m.senderId!)?.fullName ?? '?'} userId={m.senderId} size="sm" /></span>}
                     {mine && !m.recalledAt && Date.now() - new Date(m.createdAt).getTime() < 24 * 3600000 && (
                       <button
                         className="btn-ghost min-h-8 px-1.5 text-xs opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100"
@@ -497,7 +497,7 @@ function MembersPanel({ room, onClose }: { room: RoomDetail; onClose: () => void
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {room.members.map((m) => (
           <li key={m.id} className="flex items-center gap-2.5 px-4 py-2">
-            <Avatar name={m.fullName} size="sm" />
+            <Avatar name={m.fullName} userId={m.id} size="sm" />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-sm">{m.fullName}{m.id === me?.id && ' (bạn)'}</span>
               <span className="block truncate text-xs text-muted">{m.role === 'OWNER' ? 'Trưởng nhóm' : m.position?.name ?? ''}{m.hasKey === false && ' · chưa kích hoạt tin nhắn'}</span>

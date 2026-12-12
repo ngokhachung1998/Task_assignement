@@ -3,6 +3,7 @@ import clsx from 'clsx';
 import { Copy, KeyRound, Lock, Pencil, Plus, Search, Trash2, Unlock, Users } from 'lucide-react';
 import { FormEvent, useState } from 'react';
 import { useSearchParams } from 'react-router';
+import { AvatarEditor } from '../../components/AvatarEditor';
 import { Avatar, Empty, ErrorBox, Field, Modal, PageHeader, Pagination, Spinner, Tabs, UserPicker, useToast } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
@@ -119,7 +120,7 @@ function UsersTab() {
                 <td className="td">
                   <div className="flex items-center gap-2">
                     <span className="relative">
-                      <Avatar name={u.fullName} size="sm" />
+                      <Avatar name={u.fullName} userId={u.id} size="sm" />
                       {onlineIds.has(u.id) && <span className="absolute -bottom-0.5 -right-0.5 size-2.5 rounded-full bg-jade ring-2 ring-white" title="Đang trực tuyến" />}
                     </span>
                     <div>
@@ -169,6 +170,7 @@ function UsersTab() {
 
 function UserDialog({ user, onClose, onSaved }: { user: any; onClose: () => void; onSaved: (tempPw: string | undefined, name: string) => void }) {
   const ref = useOrgRef();
+  const { can } = useAuth();
   const isNew = !user.id;
   const [f, setF] = useState({
     username: user.username ?? '', fullName: user.fullName ?? '', email: user.email ?? '', phone: user.phone ?? '',
@@ -199,6 +201,7 @@ function UserDialog({ user, onClose, onSaved }: { user: any; onClose: () => void
   return (
     <Modal open onClose={onClose} title={isNew ? 'Thêm nhân viên' : `Sửa thông tin: ${user.fullName}`} wide footer={<><button className="btn-secondary" onClick={onClose}>Hủy bỏ</button><button className="btn-primary" disabled={busy} onClick={() => submit()}>{isNew ? 'Tạo tài khoản' : 'Lưu thay đổi'}</button></>}>
       <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
+        {!isNew && can(PERM.USER_MANAGE) && <div className="sm:col-span-2"><AvatarEditor userId={user.id} name={user.fullName}><div className="text-sm font-medium text-ink">Ảnh đại diện</div><div className="text-xs text-muted">PNG, JPG hoặc WEBP. Ảnh được cắt vuông tự động.</div></AvatarEditor></div>}
         <Field label="Tên đăng nhập" required><input className="input" value={f.username} disabled={!isNew} onChange={(e) => setF({ ...f, username: e.target.value })} /></Field>
         <Field label="Họ và tên" required><input className="input" value={f.fullName} onChange={(e) => setF({ ...f, fullName: e.target.value })} /></Field>
         <Field label="Email"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
@@ -412,7 +415,7 @@ function TeamsTab() {
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
               {t.members.map((m: any) => (
-                <span key={m.user.id} className="inline-flex items-center gap-1 rounded-full bg-ink-50 py-0.5 pl-0.5 pr-2 text-xs"><Avatar name={m.user.fullName} size="sm" />{m.user.fullName}</span>
+                <span key={m.user.id} className="inline-flex items-center gap-1 rounded-full bg-ink-50 py-0.5 pl-0.5 pr-2 text-xs"><Avatar name={m.user.fullName} userId={m.user.id} size="sm" />{m.user.fullName}</span>
               ))}
             </div>
           </div>
@@ -537,7 +540,7 @@ function OrgNode({ n, depth }: { n: any; depth: number }) {
           <div className="mt-3 flex flex-wrap gap-1.5">
             {staff.map((u: any) => (
               <span key={u.id} className="inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pl-0.5 pr-2.5 text-xs">
-                <Avatar name={u.fullName} size="sm" />{u.fullName}{u.position && <span className="text-muted">· {u.position.name}</span>}
+                <Avatar name={u.fullName} userId={u.id} size="sm" />{u.fullName}{u.position && <span className="text-muted">· {u.position.name}</span>}
               </span>
             ))}
           </div>

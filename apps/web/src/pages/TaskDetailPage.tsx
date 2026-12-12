@@ -241,7 +241,7 @@ function CommentsTab({ t }: { t: any }) {
   const replies = (pid: string) => (list.data ?? []).filter((c: any) => c.parentId === pid);
   const renderItem = (c: any) => (
     <div className="flex gap-3">
-      <Avatar name={c.userName ?? '?'} />
+      <Avatar name={c.userName ?? '?'} userId={c.userId} />
       <div className="min-w-0 flex-1">
         <div className="text-sm"><b className="font-medium">{c.userName}</b> <span className="text-muted">{fRelative(c.createdAt)}{c.editedAt && ' · đã sửa'}</span></div>
         {editing?.id === c.id ? (
@@ -661,26 +661,26 @@ function TransferDialog({ open, onClose, t, onDone }: { open: boolean; onClose: 
 
 function PeopleCard({ t }: { t: any }) {
   const roles: [string, string][] = [['OWNER', 'Chịu trách nhiệm chính'], ['COLLABORATOR', 'Phối hợp'], ['SUPERVISOR', 'Giám sát'], ['APPROVER', 'Phê duyệt']];
-  const Person = ({ name, sub }: { name: string; sub?: string }) => (
-    <li className="flex items-center gap-2"><Avatar name={name} size="sm" /><span className="text-sm">{name}{sub && <span className="block text-xs text-muted">{sub}</span>}</span></li>
+  const Person = ({ name, sub, id }: { name: string; sub?: string; id?: string }) => (
+    <li className="flex items-center gap-2"><Avatar name={name} userId={id} size="sm" /><span className="text-sm">{name}{sub && <span className="block text-xs text-muted">{sub}</span>}</span></li>
   );
   return (
     <section className="card p-4">
       <h2 className="mb-3 font-semibold text-ink">Người tham gia</h2>
       <div className="space-y-3">
-        <div><h3 className="mb-1.5 text-xs font-semibold text-muted">Người giao việc</h3><ul><Person name={t.assigner.fullName} sub={t.assigner.position?.name} /></ul></div>
+        <div><h3 className="mb-1.5 text-xs font-semibold text-muted">Người giao việc</h3><ul><Person id={t.assigner.id} name={t.assigner.fullName} sub={t.assigner.position?.name} /></ul></div>
         {roles.map(([r, label]) => {
           const ps = t.participants.filter((p: any) => p.role === r);
           if (!ps.length) return null;
           return (
             <div key={r}>
               <h3 className="mb-1.5 text-xs font-semibold text-muted">{label}</h3>
-              <ul className="space-y-1.5">{ps.map((p: any) => <Person key={p.userId} name={p.user.fullName} sub={p.user.department?.name} />)}</ul>
+              <ul className="space-y-1.5">{ps.map((p: any) => <Person key={p.userId} id={p.userId} name={p.user.fullName} sub={p.user.department?.name} />)}</ul>
             </div>
           );
         })}
         {t.watchers.length > 0 && (
-          <div><h3 className="mb-1.5 text-xs font-semibold text-muted">Theo dõi</h3><ul className="space-y-1.5">{t.watchers.map((w: any) => <Person key={w.userId} name={w.fullName ?? '—'} />)}</ul></div>
+          <div><h3 className="mb-1.5 text-xs font-semibold text-muted">Theo dõi</h3><ul className="space-y-1.5">{t.watchers.map((w: any) => <Person key={w.userId} id={w.userId} name={w.fullName ?? '—'} />)}</ul></div>
         )}
         {t.targets.some((x: any) => x.targetType !== 'USER') && (
           <p className="text-xs text-muted">Giao cho: {t.targets.map((x: any) => `${x.targetType === 'DEPARTMENT' ? 'phòng' : 'nhóm'} ${x.name}`).filter((_: any, i: number) => t.targets[i].targetType !== 'USER').join(', ')}</p>

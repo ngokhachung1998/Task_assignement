@@ -1,6 +1,7 @@
 import clsx from 'clsx';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X, type LucideIcon } from 'lucide-react';
 import { cloneElement, createContext, isValidElement, ReactElement, ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { avatarUrl, useAvatars } from '../lib/avatars';
 import { STATUS } from '../lib/format';
 import type { Priority, TaskStatus, UserLite } from '../lib/types';
 
@@ -47,14 +48,24 @@ export function Progress({ value, tone = 'ink' }: { value: number; tone?: 'ink' 
   );
 }
 
-export function Avatar({ name, size = 'md' }: { name: string; size?: 'sm' | 'md' }) {
+const AVATAR_SIZE = { sm: 'size-6 text-[10px]', md: 'size-8 text-xs', lg: 'size-10 text-sm', xl: 'size-20 text-2xl' } as const;
+
+/** Ảnh đại diện: hiện ảnh nếu người dùng đã đặt, nếu không thì hiện chữ cái đầu */
+export function Avatar({ name, userId, size = 'md' }: { name: string; userId?: string | null; size?: keyof typeof AVATAR_SIZE }) {
+  const avatars = useAvatars();
+  const version = userId ? avatars.data?.[userId] : undefined;
+  const [broken, setBroken] = useState<string | null>(null);
+  const src = userId && version ? avatarUrl(userId, version) : null;
   const parts = name.trim().split(/\s+/);
   const initials = (parts.length > 1 ? parts[parts.length - 2][0] + parts[parts.length - 1][0] : parts[0]?.slice(0, 2) ?? '?').toUpperCase();
   let h = 0;
   for (const c of name) h = (h * 31 + c.charCodeAt(0)) % 360;
+  if (src && broken !== src) {
+    return <img src={src} alt="" title={name} aria-hidden loading="lazy" onError={() => setBroken(src)} className={clsx('inline-block shrink-0 rounded-full bg-white object-cover ring-1 ring-line', AVATAR_SIZE[size])} />;
+  }
   return (
     <span
-      className={clsx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white', size === 'sm' ? 'size-6 text-[10px]' : 'size-8 text-xs')}
+      className={clsx('inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white', AVATAR_SIZE[size])}
       style={{ background: `hsl(${h} 32% 42%)` }}
       title={name}
       aria-hidden
@@ -305,7 +316,7 @@ export function UserPicker({
       <div className="input flex flex-wrap items-center gap-1.5 py-1.5 h-auto" onClick={() => setOpen(true)}>
         {value.map((id) => (
           <span key={id} className="inline-flex items-center gap-1 rounded-full bg-ink-50 py-0.5 pl-1 pr-2 text-sm">
-            <Avatar name={byId.get(id)?.fullName ?? '?'} size="sm" />
+            <Avatar name={byId.get(id)?.fullName ?? '?'} userId={id} size="sm" />
             {byId.get(id)?.fullName ?? '…'}
             <button type="button" className="text-muted hover:text-seal cursor-pointer" onClick={(e) => { e.stopPropagation(); onChange(value.filter((x) => x !== id)); }} aria-label={`Bỏ ${byId.get(id)?.fullName}`}>
               <X className="size-3.5" />
@@ -324,7 +335,7 @@ export function UserPicker({
           {filtered.map((u) => (
             <li key={u.id}>
               <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-ink-50 cursor-pointer" onClick={() => pick(u.id)}>
-                <Avatar name={u.fullName} size="sm" />
+                <Avatar name={u.fullName} userId={u.id} size="sm" />
                 <span className="flex-1">
                   <span className="block text-sm">{u.fullName}</span>
                   <span className="block text-xs text-muted">{[u.position?.name, u.department?.name].filter(Boolean).join(' · ')}</span>
