@@ -51,6 +51,46 @@ export class ScopeService {
     return { all: false, deptIds, userIds };
   }
 
+  /**
+   * Phòng nhận đơn hàng để xuất hóa đơn (kèm phòng con). Lấy theo cấu hình "orders.accountingDepartmentId";
+   * chưa cấu hình thì dùng phòng ban đang hoạt động có tên chứa "kế toán".
+   */
+  async accountingDeptIds(): Promise<string[]> {
+    const row = await this.prisma.systemSetting.findUnique({ where: { key: 'orders' } });
+    let rootId = ((row?.value as { accountingDepartmentId?: string } | null)?.accountingDepartmentId ?? '') || null;
+    if (!rootId) {
+      const ds = await this.prisma.department.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } });
+      rootId = ds.find((d) => normalizeVi(d.name).includes('ke toan'))?.id ?? null;
+    }
+    if (!rootId) return [];
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      WITH RECURSIVE tree AS (
+        SELECT id FROM departments WHERE id = ${rootId}::uuid
+        UNION
+        SELECT d.id FROM departments d JOIN tree t ON d.parent_id = t.id
+      ) SELECT id::text AS id FROM tree`;
+    return rows.map((r) => r.id);
+  }
+
+  /** Người dùng thuộc (hoặc quản lý) phòng kế toán */
+  async isAccountant(user: { id: string; departmentId: string | null }): Promise<boolean> {
+    const ids = await this.accountingDeptIds();
+    if (!ids.length) return false;
+    if (user.departmentId && ids.includes(user.departmentId)) return true;
+    return (await this.prisma.department.count({ where: { id: { in: ids }, managerId: user.id } })) > 0;
+  }
+
+  /** Những người nhận thông báo khi đơn hàng chuyển sang kế toán */
+  async accountantUserIds(): Promise<string[]> {
+    const ids = await this.accountingDeptIds();
+    if (!ids.length) return [];
+    const [users, depts] = await Promise.all([
+      this.prisma.user.findMany({ where: { departmentId: { in: ids }, accountStatus: 'ACTIVE', employmentStatus: 'WORKING' }, select: { id: true } }),
+      this.prisma.department.findMany({ where: { id: { in: ids } }, select: { managerId: true } }),
+    ]);
+    return [...new Set([...users.map((u) => u.id), ...(depts.map((d) => d.managerId).filter(Boolean) as string[])])];
+  }
+
   /** Điều kiện lọc công việc mà người dùng được phép xem */
   async taskWhere(user: AuthUser): Promise<Prisma.TaskWhereInput> {
     const s = await this.scopeOf(user);
@@ -62,6 +102,8 @@ export class ScopeService {
     ];
     if (s.deptIds.length) or.push({ departmentId: { in: s.deptIds } });
     if (s.userIds.length) or.push({ participants: { some: { userId: { in: s.userIds }, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
+    // Kế toán xem được các đơn hàng đã chuyển sang để xuất hóa đơn
+    if (await this.isAccountant(user)) or.push({ orderStage: { in: ['AWAITING_INVOICE', 'INVOICED'] } });
     return { deletedAt: null, OR: or };
   }
 
@@ -85,3 +127,15 @@ export class ScopeService {
 @Global()
 @Module({ providers: [ScopeService], exports: [ScopeService] })
 export class ScopeModule {}
+
+/** Chuẩn hóa tiếng Việt để so khớp: bỏ dấu, chữ thường, gộp khoảng trắng */
+export function normalizeVi(s: string) {
+  return s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}

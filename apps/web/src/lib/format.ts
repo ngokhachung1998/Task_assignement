@@ -1,6 +1,6 @@
 import { format, formatDistanceToNowStrict, isToday, isTomorrow } from 'date-fns';
 import { vi } from 'date-fns/locale';
-import type { TaskStatus } from './types';
+import type { OrderStage, TaskStatus } from './types';
 
 export const STATUS: Record<TaskStatus, { label: string; tone: string; dot: string }> = {
   TODO: { label: 'Việc cần làm', tone: 'bg-ink-50 text-muted', dot: 'bg-muted' },
@@ -11,6 +11,14 @@ export const STATUS: Record<TaskStatus, { label: string; tone: string; dot: stri
   ON_HOLD: { label: 'Tạm dừng', tone: 'bg-plum-50 text-plum', dot: 'bg-plum' },
   CANCELLED: { label: 'Đã hủy', tone: 'bg-ink-50 text-muted line-through', dot: 'bg-muted/60' },
 };
+/** Giai đoạn đơn hàng: sản xuất → kế toán xuất hóa đơn */
+export const ORDER_STAGE: Record<OrderStage, { label: string; tone: string }> = {
+  PRODUCTION: { label: 'Đang sản xuất', tone: 'bg-sky-50 text-sky ring-sky/20' },
+  AWAITING_INVOICE: { label: 'Chờ xuất hóa đơn', tone: 'bg-amber-50 text-amber ring-amber/25' },
+  INVOICED: { label: 'Đã xuất hóa đơn', tone: 'bg-jade-50 text-jade ring-jade/20' },
+};
+/** Tên đơn hàng theo mẫu "Đơn hàng HTV 10/12/2026" */
+export const orderTitle = (code: string, d = new Date()) => `Đơn hàng ${code} ${format(d, 'dd/MM/yyyy')}`;
 export const OPEN: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'PENDING_APPROVAL', 'ON_HOLD'];
 
 export const fDate = (d?: string | Date | null) => (d ? format(new Date(d), 'dd/MM/yyyy', { locale: vi }) : '—');
@@ -48,4 +56,9 @@ export const ACTION_LABEL: Record<string, string> = {
   'document.download': 'Tải xuống tài liệu',
   'document.preview': 'Xem tài liệu',
   'document.delete': 'Xóa tài liệu',
+  'order.handover': 'Chuyển kế toán xuất hóa đơn',
+  'order.invoiced': 'Đã xuất hóa đơn',
+  'order.undo_invoice': 'Hoàn tác xuất hóa đơn',
+  'order.back_to_production': 'Đơn hàng quay lại sản xuất',
+  'order.customer': 'Đổi khách hàng',
 };

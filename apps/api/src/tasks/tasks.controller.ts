@@ -2,9 +2,10 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, ReqMeta, RequestMeta } from '../common/decorators';
-import { ApproveDto, CommentDto, CreateTaskDto, ProgressDto, ReasonDto, ResumeDto, SubmitDto, TaskListQuery, TransferDto, UpdateTaskDto } from './dto';
+import { ApproveDto, CommentDto, InvoiceDto, CreateTaskDto, ProgressDto, ReasonDto, ResumeDto, SubmitDto, TaskListQuery, TransferDto, UpdateTaskDto } from './dto';
 import { TasksService } from './tasks.service';
 import { WorkflowService } from './workflow.service';
+import { OrdersService } from '../orders/orders.service';
 
 class EditCommentDto {
   @IsString() @MinLength(1) @MaxLength(5000) content: string;
@@ -12,7 +13,7 @@ class EditCommentDto {
 
 @Controller('tasks')
 export class TasksController {
-  constructor(private tasks: TasksService, private wf: WorkflowService) {}
+  constructor(private tasks: TasksService, private wf: WorkflowService, private orders: OrdersService) {}
 
   @Get()
   list(@Query() q: TaskListQuery, @CurrentUser() u: AuthUser) {
@@ -83,6 +84,20 @@ export class TasksController {
   @Post(':id/transfer-request') @HttpCode(200)
   requestTransfer(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
     return this.wf.requestTransfer(u, id, dto.reason, m);
+  }
+
+  // ----- đơn hàng: sản xuất → kế toán xuất hóa đơn -----
+  @Post(':id/order/handover') @HttpCode(200)
+  handover(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.handover(u, id, m);
+  }
+  @Post(':id/order/invoiced') @HttpCode(200)
+  invoiced(@Param('id', ParseUUIDPipe) id: string, @Body() dto: InvoiceDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.markInvoiced(u, id, dto, m);
+  }
+  @Post(':id/order/undo-invoice') @HttpCode(200)
+  undoInvoice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.undoInvoice(u, id, dto.reason, m);
   }
 
   // ----- tiến độ, trao đổi, lịch sử -----

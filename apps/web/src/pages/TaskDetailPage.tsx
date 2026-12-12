@@ -6,7 +6,7 @@ import {
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ShareTaskDialog } from '../components/ShareTaskDialog';
-import { Avatar, Empty, ErrorBox, Field, Modal, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
+import { Avatar, CustomerTag, Empty, ErrorBox, Field, Modal, OrderStageBadge, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
 import { api, downloadFile } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { ACTION_LABEL, fDate, fDateTime, fRelative, fSize, STATUS } from '../lib/format';
@@ -35,6 +35,7 @@ export function TaskDetailPage() {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+            {t.customer && <><Link to={`/tasks/all?customerId=${t.customer.id}`} className="hover:opacity-80"><CustomerTag c={t.customer} full /></Link><span>·</span></>}
             <span className="tabular font-medium">{t.code}</span>
             <span>·</span>
             <span>{t.taskType.name}</span>
@@ -44,6 +45,7 @@ export function TaskDetailPage() {
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <StatusBadge status={t.status} rework={t.isRework} />
             <PriorityTag p={t.priority} />
+            <OrderStageBadge stage={t.orderStage} />
             {t.isOverdue && <span className="text-sm font-medium text-seal">Quá hạn {fRelative(t.dueAt).replace('trước', '')}</span>}
           </div>
         </header>
@@ -69,6 +71,7 @@ export function TaskDetailPage() {
         </div>
       </div>
       <aside className="space-y-5 xl:sticky xl:top-20 xl:self-start">
+        {t.orderStage && <OrderCard t={t} />}
         <ActionsCard t={t} goTab={setTab} />
         <PeopleCard t={t} />
       </aside>
@@ -91,6 +94,25 @@ function ContentTab({ t }: { t: any }) {
   return (
     <div className="divide-y divide-line">
       <Block title="Nội dung và mô tả">{t.description || <span className="text-muted">Không có mô tả</span>}</Block>
+      {t.items?.length > 0 && (
+        <section className="py-3">
+          <h3 className="mb-2 text-sm font-semibold text-muted">Hàng hóa và phụ kiện</h3>
+          <table className="w-full overflow-hidden rounded-md border border-line text-sm">
+            <thead className="bg-paper text-left text-xs text-muted">
+              <tr><th className="px-3 py-2 font-medium">Tên hàng</th><th className="px-3 py-2 font-medium">Mã / model</th><th className="px-3 py-2 text-right font-medium">Số lượng</th></tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {t.items.map((i: any) => (
+                <tr key={i.productId}>
+                  <td className={clsx('px-3 py-2', i.parentProductId ? 'pl-8 text-lead' : 'font-medium text-ink')}>{i.parentProductId && <span className="text-muted">+ </span>}{i.name}</td>
+                  <td className="px-3 py-2 text-muted tabular">{i.model ?? ''}</td>
+                  <td className="px-3 py-2 text-right tabular">{i.quantity} <span className="text-muted">{i.unit}</span></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {t.objective && <Block title="Mục tiêu cần đạt">{t.objective}</Block>}
       {t.expectedOutput && <Block title="Yêu cầu đầu ra">{t.expectedOutput}</Block>}
       {t.acceptanceCriteria && <Block title="Tiêu chí đánh giá hoàn thành">{t.acceptanceCriteria}</Block>}
@@ -633,6 +655,9 @@ function HistoryTab({ t }: { t: any }) {
     if (h.action === 'task.update') return `Thay đổi: ${Object.keys(h.after ?? {}).join(', ')}`;
     if (h.action === 'task.reject') return `Lý do: ${h.after?.reason}`;
     if (h.action === 'task.transfer') return `Lý do: ${h.after?.reason}`;
+    if (h.action === 'order.handover') return h.after?.auto ? 'Tự động khi được duyệt hoàn thành' : '';
+    if (h.action === 'order.invoiced') return h.after?.invoiceNo ? `Số hóa đơn ${h.after.invoiceNo}` : '';
+    if (h.action === 'order.undo_invoice') return `Lý do: ${h.after?.reason}`;
     return '';
   };
   return (
@@ -644,6 +669,101 @@ function HistoryTab({ t }: { t: any }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+// ---------------- Cột phải: đơn hàng ----------------
+function OrderCard({ t }: { t: any }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo'>(null);
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const can = t.can;
+  const stage = t.orderStage as 'PRODUCTION' | 'AWAITING_INVOICE' | 'INVOICED';
+  const rank = { PRODUCTION: 0, AWAITING_INVOICE: 2, INVOICED: 3 }[stage];
+  const steps = [
+    { label: 'Đang sản xuất', meta: null as string | null },
+    { label: 'Hoàn thành sản xuất', meta: t.productionDoneAt ? `${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : null },
+    { label: 'Chờ xuất hóa đơn', meta: null },
+    { label: 'Đã xuất hóa đơn', meta: t.invoicedAt ? `${fDate(t.invoicedAt)}${t.invoiceNo ? ` · Số ${t.invoiceNo}` : ''}${t.invoicedByName ? ` · ${t.invoicedByName}` : ''}` : null },
+  ];
+  const run = async (path: string, body: object, msg: string) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.post(`/tasks/${t.id}/order/${path}`, body);
+      qc.setQueryData(['task', t.id], r);
+      qc.invalidateQueries({ queryKey: ['tasks'] });
+      qc.invalidateQueries({ queryKey: ['customers'] });
+      qc.invalidateQueries({ queryKey: ['invoice-count'] });
+      qc.invalidateQueries({ queryKey: ['history', t.id] });
+      toast(msg);
+      setDlg(null);
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card p-4" aria-label="Đơn hàng">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="font-semibold text-ink">Đơn hàng</h2>
+        <CustomerTag c={t.customer} />
+      </div>
+      <div className="mb-3 text-sm">
+        <div className="text-lead">{t.customer?.name}</div>
+        <div className="text-xs text-muted">{[t.customer?.representative && `Đại diện: ${t.customer.representative}`, t.customer?.taxCode && `MST ${t.customer.taxCode}`].filter(Boolean).join(' · ')}</div>
+        {t.customer?.address && <div className="text-xs text-muted">{t.customer.address}</div>}
+      </div>
+      <ol className="relative space-y-3 border-l border-line pl-4">
+        {steps.map((s, i) => {
+          const done = i < rank || (i === rank && stage === 'INVOICED');
+          const current = i === rank && stage !== 'INVOICED';
+          return (
+            <li key={s.label} className="relative">
+              <span className={clsx('absolute -left-[21px] top-1 size-2.5 rounded-full ring-2 ring-white', done ? 'bg-jade' : current ? 'bg-amber' : 'bg-line')} aria-hidden />
+              <div className={clsx('text-sm', done ? 'text-lead' : current ? 'font-semibold text-ink' : 'text-muted')}>
+                {s.label}{current && <span className="sr-only"> (hiện tại)</span>}
+              </div>
+              {s.meta && <div className="text-xs text-muted tabular">{s.meta}</div>}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="mt-4 flex flex-col gap-2">
+        {can.handoverProduction && <button className="btn-primary" onClick={() => setDlg('handover')}><Send className="size-4" /> Sản xuất xong, chuyển kế toán</button>}
+        {can.invoice && <button className="btn-success" onClick={() => { setInvoiceNo(''); setInvoiceDate(new Date().toISOString().slice(0, 10)); setErr(null); setDlg('invoice'); }}><FileText className="size-4" /> Xác nhận đã xuất hóa đơn</button>}
+        {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác xuất hóa đơn</button>}
+        {stage === 'AWAITING_INVOICE' && !can.invoice && <p className="text-center text-xs text-muted">Đã chuyển phòng kế toán, đang chờ xuất hóa đơn.</p>}
+      </div>
+      <Modal
+        open={dlg === 'handover'}
+        onClose={() => setDlg(null)}
+        title="Sản xuất xong, chuyển kế toán"
+        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-primary" disabled={busy} onClick={() => run('handover', {}, 'Đã chuyển phòng kế toán')}>{busy && <Loader2 className="size-4 animate-spin" />} Chuyển kế toán</button></>}
+      >
+        <ErrorBox error={err} />
+        <p className="text-sm">Đơn hàng {t.code} của <b className="font-medium">{t.customer?.name}</b> sẽ chuyển sang <b className="font-medium">Chờ xuất hóa đơn</b> và phòng kế toán nhận thông báo ngay.</p>
+        {t.status !== 'COMPLETED' && <p className="mt-2 text-sm text-muted">Nếu đi theo quy trình phê duyệt, đơn sẽ tự chuyển kế toán khi được duyệt hoàn thành, không cần bấm nút này.</p>}
+      </Modal>
+      <Modal
+        open={dlg === 'invoice'}
+        onClose={() => setDlg(null)}
+        title="Xác nhận đã xuất hóa đơn"
+        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-success" disabled={busy} onClick={() => run('invoiced', { invoiceNo: invoiceNo.trim() || undefined, invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined }, 'Đã ghi nhận xuất hóa đơn')}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
+      >
+        <div className="space-y-3">
+          <ErrorBox error={err} />
+          <Field label="Số hóa đơn" hint="Không bắt buộc"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} /></Field>
+          <Field label="Ngày xuất hóa đơn"><input type="date" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
+        </div>
+      </Modal>
+      <ReasonDialog open={dlg === 'undo'} onClose={() => setDlg(null)} title="Hoàn tác xuất hóa đơn" label="Lý do" confirmLabel="Hoàn tác" onConfirm={(r) => run('undo-invoice', { reason: r }, 'Đơn đã quay lại Chờ xuất hóa đơn')} />
+    </section>
   );
 }
 

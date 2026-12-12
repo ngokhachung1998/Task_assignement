@@ -13,6 +13,8 @@ export interface SettingsShape {
   reminders: { defaultOffsetsDays: number[]; overdueHour: number };
   security: { maxFailedLogins: number; lockMinutes: number; sessionHours: number; rememberDays: number };
   smtp: { enabled: boolean; host: string; port: number; secure: boolean; user: string; password: string; fromName: string; fromEmail: string };
+  /** Đơn hàng: phòng nhận đơn để xuất hóa đơn ('' = tự tìm phòng có tên "Kế toán"); tự chuyển khi công việc được duyệt hoàn thành */
+  orders: { accountingDepartmentId: string; autoHandoverOnComplete: boolean };
 }
 
 export const DEFAULT_SETTINGS: SettingsShape = {
@@ -33,6 +35,7 @@ export const DEFAULT_SETTINGS: SettingsShape = {
   reminders: { defaultOffsetsDays: [1, 3, 5], overdueHour: 8 },
   security: { maxFailedLogins: 5, lockMinutes: 15, sessionHours: 12, rememberDays: 30 },
   smtp: { enabled: false, host: '', port: 587, secure: false, user: '', password: '', fromName: 'Hệ thống giao việc', fromEmail: '' },
+  orders: { accountingDepartmentId: '', autoHandoverOnComplete: true },
 };
 
 type Key = keyof SettingsShape;

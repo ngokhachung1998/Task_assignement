@@ -2,8 +2,8 @@ import clsx from 'clsx';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X, type LucideIcon } from 'lucide-react';
 import { cloneElement, createContext, isValidElement, ReactElement, ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { avatarUrl, useAvatars } from '../lib/avatars';
-import { STATUS } from '../lib/format';
-import type { Priority, TaskStatus, UserLite } from '../lib/types';
+import { ORDER_STAGE, STATUS } from '../lib/format';
+import type { OrderStage, Priority, TaskStatus, UserLite } from '../lib/types';
 
 // ---------------- Trạng thái, ưu tiên, tiến độ ----------------
 export function StatusBadge({ status, rework }: { status: TaskStatus; rework?: boolean }) {
@@ -19,6 +19,24 @@ export function StatusBadge({ status, rework }: { status: TaskStatus; rework?: b
           <AlertTriangle className="size-3" aria-hidden /> Cần bổ sung
         </span>
       )}
+    </span>
+  );
+}
+
+/** Nhãn giai đoạn đơn hàng (Đang sản xuất / Chờ xuất hóa đơn / Đã xuất hóa đơn) */
+export function OrderStageBadge({ stage }: { stage: OrderStage | null | undefined }) {
+  if (!stage) return null;
+  const s = ORDER_STAGE[stage];
+  return <span className={clsx('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', s.tone)}>{s.label}</span>;
+}
+
+/** Thẻ khách hàng: mã viết tắt nổi bật để phân biệt đơn của các công ty */
+export function CustomerTag({ c, full }: { c: { code: string; name: string } | null | undefined; full?: boolean }) {
+  if (!c) return null;
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 text-xs" title={c.name}>
+      <span className="rounded bg-ink px-1.5 py-0.5 font-semibold tracking-wide text-white tabular">{c.code}</span>
+      {full && <span className="truncate text-lead">{c.name}</span>}
     </span>
   );
 }

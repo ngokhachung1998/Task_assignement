@@ -665,3 +665,153 @@ describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
   });
 });
 
+
+describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa đơn', () => {
+  let htv: string;
+  let orderId: string;
+
+  it('thêm khách hàng; mã viết tắt không được trùng', async () => {
+    const r = await as('tp.kinhdoanh').post('/customers', { code: 'htv', name: 'Đài truyền hình HTV', defaultOwnerId: ids['nv.nam'], defaultCollaboratorIds: [ids['nv.linh'], ids['nv.nam']] });
+    expect(r.status).toBe(201);
+    expect(r.body.code).toBe('HTV');
+    expect(r.body.defaultCollaboratorIds).toEqual([ids['nv.linh']]);
+    htv = r.body.id;
+    expect((await as('tp.kinhdoanh').post('/customers', { code: 'HTV', name: 'Trùng mã' })).status).toBe(409);
+    expect((await as('nv.nam').post('/customers', { code: 'ABC', name: 'Nhân viên không tạo được' })).status).toBe(403);
+  });
+
+  it('tạo đơn hàng gắn khách hàng: giai đoạn Đang sản xuất, lọc được theo khách hàng', async () => {
+    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV 10/12/2026', customerId: htv }));
+    expect(r.status).toBe(201);
+    orderId = r.body.id;
+    expect(r.body.customer.code).toBe('HTV');
+    expect(r.body.orderStage).toBe('PRODUCTION');
+    await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc không phải đơn hàng' })).expect(201);
+    const l = await as('tp.kinhdoanh').get(`/tasks?view=all&customerId=${htv}`);
+    expect(l.body.items.map((x: any) => x.id)).toEqual([orderId]);
+    expect(l.body.items[0].customer.name).toBe('Đài truyền hình HTV');
+    const tc = await as('tp.kinhdoanh').get(`/tasks?view=all&customerId=${htv}&taskTypeId=${ids.CAN_BAO_CAO}&withTypeCounts=1`);
+    expect(tc.body.items).toHaveLength(0);
+    expect(tc.body.typeCounts).toEqual([{ taskTypeId: ids.THUONG_XUYEN, count: 1 }]);
+    const s = await as('tp.kinhdoanh').get('/tasks?view=all&search=HTV');
+    expect(s.body.items.some((x: any) => x.id === orderId)).toBe(true);
+    // kế toán chưa xem được khi đơn còn đang sản xuất
+    expect((await as('nv.lan').get(`/tasks/${orderId}`)).status).toBe(404);
+  });
+
+  it('duyệt hoàn thành thì tự chuyển kế toán và báo cho phòng kế toán', async () => {
+    await as('nv.nam').post(`/tasks/${orderId}/accept`).expect(200);
+    await as('nv.nam').post(`/tasks/${orderId}/submit`, { summary: 'Đã sản xuất xong' }).expect(200);
+    const ok = await as('tp.kinhdoanh').post(`/tasks/${orderId}/approve`, {});
+    expect(ok.status).toBe(200);
+    const t = await as('tp.kinhdoanh').get(`/tasks/${orderId}`);
+    expect(t.body.orderStage).toBe('AWAITING_INVOICE');
+    expect(t.body.productionDoneAt).toBeTruthy();
+    for (const u of ['nv.lan', 'tp.ketoan']) {
+      const n = await prisma.notification.findFirst({ where: { recipientId: ids[u], taskId: orderId, type: 'ORDER_HANDOVER' } });
+      expect(n).toBeTruthy();
+    }
+    const me = await as('nv.lan').get('/auth/me');
+    expect(me.body.isAccountant).toBe(true);
+    const inbox = await as('nv.lan').get('/tasks?view=invoice');
+    expect(inbox.body.items.map((x: any) => x.id)).toContain(orderId);
+    const lan = await as('nv.lan').get(`/tasks/${orderId}`);
+    expect(lan.status).toBe(200);
+    expect(lan.body.can.invoice).toBe(true);
+    expect(lan.body.can.edit).toBe(false);
+  });
+
+  it('chỉ kế toán xác nhận đã xuất hóa đơn; có thể hoàn tác', async () => {
+    expect((await as('nv.nam').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' })).status).toBe(403);
+    const r = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' });
+    expect(r.status).toBe(200);
+    expect(r.body.orderStage).toBe('INVOICED');
+    expect(r.body.invoiceNo).toBe('0000123');
+    expect(r.body.invoicedByName).toBe('Đỗ Thị Lan');
+    const n = await prisma.notification.findFirst({ where: { recipientId: ids['tp.kinhdoanh'], taskId: orderId, type: 'ORDER_INVOICED' } });
+    expect(n?.title).toMatch(/0000123/);
+    const inbox = await as('nv.lan').get('/tasks?view=invoice');
+    expect(inbox.body.items.map((x: any) => x.id)).not.toContain(orderId);
+    const u = await as('tp.ketoan').post(`/tasks/${orderId}/order/undo-invoice`, { reason: 'Nhập nhầm số' });
+    expect(u.body.orderStage).toBe('AWAITING_INVOICE');
+    expect(u.body.invoiceNo).toBeNull();
+    const counts = await as('tp.kinhdoanh').get('/customers');
+    expect(counts.body.find((c: any) => c.id === htv).orders.AWAITING_INVOICE).toBe(1);
+  });
+
+  it('chuyển kế toán bằng tay khi chưa qua phê duyệt', async () => {
+    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV 11/12/2026', customerId: htv }));
+    expect((await as('nv.lan').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(404);
+    const h = await as('nv.nam').post(`/tasks/${r.body.id}/order/handover`);
+    expect(h.status).toBe(200);
+    expect(h.body.orderStage).toBe('AWAITING_INVOICE');
+    expect(h.body.productionDoneByName).toBe('Bùi Hoài Nam');
+    expect((await as('nv.nam').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(403);
+  });
+
+  it('gợi ý khách hàng cho việc cũ theo tên và gán hàng loạt', async () => {
+    const a = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng TTO đặt 05/12/2026' }));
+    const b = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng công ty CT 12/12/2026' }));
+    const c = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'đơn hàng htv bổ sung' }));
+    const d = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng Đa Phương Tiện Đặt 10/12/2026' }));
+    const s = await as('tp.kinhdoanh').get('/customers/suggestions');
+    expect(s.status).toBe(200);
+    const m = s.body.matched.find((x: any) => x.customer.id === htv);
+    expect(m.tasks.map((x: any) => x.id)).toContain(c.body.id);
+    const names = Object.fromEntries(s.body.unknown.map((x: any) => [x.name, x]));
+    expect(names.TTO.tasks.map((x: any) => x.id)).toEqual([a.body.id]);
+    expect(names.CT.tasks.map((x: any) => x.id)).toEqual([b.body.id]);
+    expect(names['Đa Phương Tiện'].suggestedCode).toBe('DPT');
+    expect(names['Đa Phương Tiện'].tasks.map((x: any) => x.id)).toEqual([d.body.id]);
+    // nhân viên không có quyền đổi khách hàng nên không thấy gợi ý
+    expect((await as('nv.nam').get('/customers/suggestions')).body.matched).toHaveLength(0);
+
+    const cr = await as('tp.kinhdoanh').post('/customers/create-and-assign', { code: 'TTO', name: 'TTO', taskIds: [a.body.id] });
+    expect(cr.status).toBe(201);
+    expect(cr.body.updated).toBe(1);
+    expect((await as('nv.nam').post('/customers/assign', { customerId: htv, taskIds: [c.body.id] })).status).toBe(403);
+    await as('tp.kinhdoanh').post('/customers/assign', { customerId: htv, taskIds: [c.body.id] }).expect(200);
+    const t = await as('tp.kinhdoanh').get(`/tasks/${c.body.id}`);
+    expect(t.body.customer.id).toBe(htv);
+    expect(t.body.orderStage).toBe('PRODUCTION');
+  });
+
+  it('khách hàng đã có đơn thì không xóa được', async () => {
+    expect((await as('admin').del(`/customers/${htv}`)).status).toBe(409);
+  });
+});
+
+describe('Khách hàng tối giản và danh mục hàng hóa theo loại công việc', () => {
+  it('khách hàng chỉ bắt buộc tên; mã viết tắt tự tạo', async () => {
+    const r = await as('admin').post('/customers', { name: 'Công ty Viễn thông Nam Á', representative: 'Nguyễn Văn B', address: 'Hà Nội', taxCode: '0101234567', email: 'ketoan@nama.vn' });
+    expect(r.status).toBe(201);
+    expect(r.body.code).toBe('CTVTNA');
+    expect(r.body.representative).toBe('Nguyễn Văn B');
+    expect((await as('admin').post('/customers', { name: '' })).status).toBe(400);
+  });
+
+  it('hàng chính và phụ kiện chỉ khai báo được ở loại công việc đã cấu hình', async () => {
+    expect((await as('nv.nam').post('/products', { name: 'X' })).status).toBe(403);
+    const main = await as('admin').post('/products', { name: 'Cụm thu', model: 'VNA-1101', unit: 'Bộ', taskTypeIds: [ids.THUONG_XUYEN] });
+    expect(main.status).toBe(201);
+    const tu = await as('admin').post('/products', { name: 'Tủ bảo vệ', parentId: main.body.id });
+    const anten = await as('admin').post('/products', { name: 'Anten 4G', parentId: main.body.id });
+    const other = await as('admin').post('/products', { name: 'Hàng loại khác', taskTypeIds: [ids.CAN_BAO_CAO] });
+    const l = await as('tp.kinhdoanh').get(`/products?taskTypeId=${ids.THUONG_XUYEN}`);
+    expect(l.body.map((p: any) => p.name)).toEqual(['Cụm thu']);
+    expect(l.body[0].accessories.map((a: any) => a.name).sort()).toEqual(['Anten 4G', 'Tủ bảo vệ']);
+
+    const items = [{ productId: anten.body.id, quantity: 2 }, { productId: main.body.id, quantity: 2 }, { productId: tu.body.id, quantity: 1 }];
+    const t = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Lắp đặt cụm thu', items }));
+    expect(t.status).toBe(201);
+    expect(t.body.items.map((i: any) => [i.name, i.quantity])).toEqual([['Cụm thu', 2], ['Anten 4G', 2], ['Tủ bảo vệ', 1]]);
+    expect(t.body.items[0].model).toBe('VNA-1101');
+    // phụ kiện thiếu hàng chính, hàng không thuộc loại công việc
+    expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: tu.body.id, quantity: 1 }] }))).status).toBe(400);
+    expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: other.body.id, quantity: 1 }] }))).status).toBe(400);
+    // sửa số lượng
+    const u = await as('tp.kinhdoanh').put(`/tasks/${t.body.id}`, { rowVersion: t.body.rowVersion, items: [{ productId: main.body.id, quantity: 5 }] });
+    expect(u.status).toBe(200);
+    expect(u.body.items).toEqual([expect.objectContaining({ name: 'Cụm thu', quantity: 5, unit: 'Bộ' })]);
+  });
+});

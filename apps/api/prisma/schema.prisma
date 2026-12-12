@@ -78,6 +78,13 @@ enum FieldType {
   CHECKBOX
 }
 
+/// Giai đoạn của đơn hàng sản xuất (chỉ áp dụng cho công việc gắn khách hàng)
+enum OrderStage {
+  PRODUCTION
+  AWAITING_INVOICE
+  INVOICED
+}
+
 enum ReminderKind {
   DUE_SOON
   OVERDUE
@@ -154,6 +161,7 @@ model User {
   teamsLed           Team[]               @relation("TeamLeader")
   teamMemberships    TeamMember[]
   tasksAssigned      Task[]               @relation("TaskAssigner")
+  defaultForCustomers Customer[]          @relation("CustomerDefaultOwner")
   participations     TaskParticipant[]
   notifications      Notification[]       @relation("NotifRecipient")
   pushSubscriptions  PushSubscription[]
@@ -304,6 +312,7 @@ model TaskType {
   requiredDocuments      TaskTypeRequiredDocument[]
   tasks                  Task[]
   templates              TaskTemplate[]
+  customers              Customer[]
 
   @@map("task_types")
 }
@@ -403,7 +412,53 @@ model RecurrenceRule {
   @@map("recurrence_rules")
 }
 
-// ============ 4. CÔNG VIỆC & PHÂN CÔNG ============
+// ============ 4. KHÁCH HÀNG (công ty đặt hàng) ============
+model Customer {
+  id                    String    @id @default(uuid()) @db.Uuid
+  /// Tên viết tắt dùng trong tên đơn hàng, ví dụ HTV
+  code                  String    @unique
+  name                  String
+  taxCode               String?   @map("tax_code")
+  address               String?
+  /// Người đại diện
+  representative        String?
+  email                 String?
+  /// Mẫu đơn hàng: loại công việc, người phụ trách chính và người phối hợp mặc định
+  defaultTaskTypeId     String?   @map("default_task_type_id") @db.Uuid
+  defaultTaskType       TaskType? @relation(fields: [defaultTaskTypeId], references: [id])
+  defaultOwnerId        String?   @map("default_owner_id") @db.Uuid
+  defaultOwner          User?     @relation("CustomerDefaultOwner", fields: [defaultOwnerId], references: [id])
+  defaultCollaboratorIds String[] @default([]) @map("default_collaborator_ids") @db.Uuid
+  isActive              Boolean   @default(true) @map("is_active")
+  createdBy             String?   @map("created_by") @db.Uuid
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  tasks                 Task[]
+
+  @@map("customers")
+}
+
+/// Hàng hóa: hàng chính (parentId null) và phụ kiện đi kèm (parentId = hàng chính)
+model Product {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  /// Mã/model, ví dụ VNA-1101
+  model       String?
+  unit        String    @default("Cái")
+  parentId    String?   @map("parent_id") @db.Uuid
+  parent      Product?  @relation("Accessories", fields: [parentId], references: [id], onDelete: Cascade)
+  accessories Product[] @relation("Accessories")
+  /// Hàng chính hiện ở những loại công việc nào
+  taskTypeIds String[]  @default([]) @map("task_type_ids") @db.Uuid
+  sortOrder   Int       @default(0) @map("sort_order")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([parentId])
+  @@map("products")
+}
+
+// ============ 5. CÔNG VIỆC & PHÂN CÔNG ============
 model Task {
   id                  String     @id @default(uuid()) @db.Uuid
   code                String     @unique
@@ -443,6 +498,17 @@ model Task {
   createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz
   deletedAt           DateTime?  @map("deleted_at") @db.Timestamptz
+  /// Đơn hàng: khách hàng đặt và giai đoạn sản xuất → kế toán xuất hóa đơn
+  customerId          String?     @map("customer_id") @db.Uuid
+  customer            Customer?   @relation(fields: [customerId], references: [id])
+  orderStage          OrderStage? @map("order_stage")
+  productionDoneAt    DateTime?   @map("production_done_at") @db.Timestamptz
+  productionDoneBy    String?     @map("production_done_by") @db.Uuid
+  invoicedAt          DateTime?   @map("invoiced_at") @db.Timestamptz
+  invoicedBy          String?     @map("invoiced_by") @db.Uuid
+  invoiceNo           String?     @map("invoice_no")
+  /// Hàng hóa khai báo khi giao việc: [{productId, parentProductId, name, model, unit, quantity}]
+  items               Json        @default("[]")
 
   targets         TaskAssignmentTarget[]
   participants    TaskParticipant[]
@@ -460,6 +526,8 @@ model Task {
   @@index([currentApproverId])
   @@index([departmentId])
   @@index([assignerId])
+  @@index([customerId])
+  @@index([orderStage])
   @@map("tasks")
 }
 

@@ -7,6 +7,7 @@ import { badRequest, conflict, forbidden, notFound } from '../common/errors';
 import { ScopeService } from '../common/scope.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RemindersService } from '../notifications/reminders.service';
+import { OrdersService } from '../orders/orders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApproveDto, CommentDto, ProgressDto, ResumeDto, SubmitDto, TransferDto } from './dto';
 import { TaskAccess, TaskAccessService } from './task-access.service';
@@ -30,6 +31,7 @@ export class WorkflowService {
     private notifications: NotificationsService,
     private reminders: RemindersService,
     private scope: ScopeService,
+    private orders: OrdersService,
   ) {}
 
   private async locked<T>(user: AuthUser, taskId: string, fn: (tx: Tx, acc: TaskAccess) => Promise<T>): Promise<T> {
@@ -189,6 +191,8 @@ export class WorkflowService {
       await this.notifications.notify([res.nextApprover!], { type: 'TASK_SUBMITTED', title: `${t.code} đã qua bước duyệt, chờ bạn phê duyệt bước tiếp theo`, taskId, actorId: user.id });
     } else {
       await this.refreshParentProgress(t.parentTaskId);
+      // Đơn hàng: duyệt hoàn thành nghĩa là sản xuất xong, tự chuyển phòng kế toán
+      if (t.orderStage === 'PRODUCTION') await this.orders.autoHandoverOnComplete(taskId);
       const rec = await this.tasks.recipients(taskId, ['OWNER', 'COLLABORATOR', 'SUPERVISOR'], true);
       await this.notifications.notify(rec, { type: 'TASK_APPROVED', title: `${t.code} đã được phê duyệt hoàn thành`, body: dto.comment, taskId, actorId: user.id });
     }
@@ -260,6 +264,7 @@ export class WorkflowService {
     const t = await this.locked(user, taskId, async (tx, acc) => {
       this.tasks.ensure(acc, 'reopen', 'Chỉ quản trị viên được mở lại công việc đã hoàn thành');
       await this.changeStatus(tx, taskId, 'COMPLETED', 'IN_PROGRESS', user.id, reason, { completedAt: null, isRework: true }, meta);
+      await this.orders.backToProductionInTx(tx, taskId, user.id, meta);
       return acc.task;
     });
     await this.reminders.schedule(taskId);

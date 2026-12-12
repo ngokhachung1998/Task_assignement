@@ -1,7 +1,7 @@
 import { TargetType, TaskStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateNested,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, MinLength, ValidateIf, ValidateNested,
 } from 'class-validator';
 import { PageQuery } from '../common/pagination';
 
@@ -14,6 +14,11 @@ export class RecurrenceDto {
   @IsIn(['DAILY', 'WEEKLY', 'MONTHLY']) frequency: 'DAILY' | 'WEEKLY' | 'MONTHLY';
   @IsInt() @Min(1) @Max(12) interval: number;
   @IsInt() @Min(1) @Max(365) durationDays: number;
+}
+
+export class TaskItemDto {
+  @IsUUID() productId: string;
+  @IsInt() @Min(1, { message: 'Số lượng phải từ 1' }) @Max(1000000) quantity: number;
 }
 
 export class CreateTaskDto {
@@ -38,6 +43,10 @@ export class CreateTaskDto {
   @IsOptional() @IsObject() customFields?: Record<string, unknown>;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) @Min(0, { each: true }) @Max(60, { each: true }) reminderDays?: number[];
   @IsOptional() @ValidateNested() @Type(() => RecurrenceDto) recurrence?: RecurrenceDto;
+  /** Đơn hàng của khách hàng nào (bỏ trống nếu không phải đơn hàng) */
+  @IsOptional() @IsUUID() customerId?: string;
+  /** Hàng hóa (hàng chính, phụ kiện) và số lượng */
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TaskItemDto) items?: TaskItemDto[];
 }
 
 export class UpdateTaskDto {
@@ -56,6 +65,14 @@ export class UpdateTaskDto {
   @IsOptional() @IsArray() @IsUUID('all', { each: true }) watcherIds?: string[];
   @IsOptional() @IsObject() customFields?: Record<string, unknown>;
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) reminderDays?: number[];
+  /** null: bỏ gắn khách hàng */
+  @IsOptional() @ValidateIf((o) => o.customerId !== null) @IsUUID() customerId?: string | null;
+  @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TaskItemDto) items?: TaskItemDto[];
+}
+
+export class InvoiceDto {
+  @IsOptional() @IsString() @MaxLength(50) invoiceNo?: string;
+  @IsOptional() @IsDateString() invoicedAt?: string;
 }
 
 export class ReasonDto {
@@ -97,18 +114,23 @@ export class CommentDto {
 const toBool = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
 
 export class TaskListQuery extends PageQuery {
-  @IsOptional() @IsIn(['my', 'assigned', 'created', 'approval', 'all']) view?: 'my' | 'assigned' | 'created' | 'approval' | 'all';
+  @IsOptional() @IsIn(['my', 'assigned', 'created', 'approval', 'invoice', 'all']) view?: 'my' | 'assigned' | 'created' | 'approval' | 'invoice' | 'all';
   @IsOptional() @Transform(({ value }) => (Array.isArray(value) ? value : String(value).split(','))) @IsEnum(TaskStatus, { each: true }) status?: TaskStatus[];
   @IsOptional() @IsUUID() priorityId?: string;
   @IsOptional() @IsUUID() taskTypeId?: string;
   @IsOptional() @IsUUID() departmentId?: string;
   @IsOptional() @IsUUID() assigneeId?: string;
   @IsOptional() @IsUUID() assignerId?: string;
+  @IsOptional() @IsUUID() customerId?: string;
+  /** Lọc theo giai đoạn đơn hàng; ORDER = mọi đơn hàng, NONE = việc không gắn khách hàng */
+  @IsOptional() @IsIn(['PRODUCTION', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
   @IsOptional() @IsDateString() dueFrom?: string;
   @IsOptional() @IsDateString() dueTo?: string;
   @IsOptional() @Transform(toBool) @IsBoolean() overdue?: boolean;
   @IsOptional() @Transform(toBool) @IsBoolean() dueSoon?: boolean;
   @IsOptional() @Transform(toBool) @IsBoolean() rework?: boolean;
   @IsOptional() @Transform(toBool) @IsBoolean() slow?: boolean;
+  /** Trả kèm số công việc theo từng loại (bỏ qua bộ lọc loại công việc) */
+  @IsOptional() @Transform(toBool) @IsBoolean() withTypeCounts?: boolean;
   @IsOptional() @IsIn(['dueAt', '-dueAt', 'createdAt', '-createdAt', 'priority', '-priority', 'code', '-code', 'progress', '-progress']) sort?: string;
 }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ParticipantRole, Prisma, TaskStatus } from '@prisma/client';
+import { OrderStage, ParticipantRole, Prisma, TaskStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { RequestMeta } from '../common/decorators';
@@ -36,6 +36,7 @@ const listInclude = {
   priority: true,
   department: { select: { id: true, name: true } },
   assigner: { select: { id: true, fullName: true } },
+  customer: { select: { id: true, code: true, name: true } },
   participants: { where: { role: { in: ['OWNER', 'COLLABORATOR'] } }, include: { user: { select: { id: true, fullName: true } } } },
   _count: { select: { children: true, comments: true, documents: true } },
 } satisfies Prisma.TaskInclude;
@@ -86,6 +87,30 @@ export class TasksService {
       out[f.fieldKey] = v;
     }
     return out;
+  }
+
+  /**
+   * Kiểm tra hàng hóa khai báo: hàng chính phải đang dùng cho loại công việc, phụ kiện phải đi kèm hàng chính đã chọn.
+   * Lưu bản chụp tên, model, đơn vị để danh mục đổi sau này không ảnh hưởng việc đã giao.
+   */
+  async resolveItems(taskTypeId: string, items?: { productId: string; quantity: number }[]) {
+    if (!items?.length) return [];
+    const ids = [...new Set(items.map((i) => i.productId))];
+    if (ids.length !== items.length) throw badRequest('Hàng hóa bị trùng');
+    const products = await this.prisma.product.findMany({ where: { id: { in: ids } }, include: { parent: true } });
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const mains = new Set(products.filter((p) => !p.parentId).map((p) => p.id));
+    const out: { productId: string; parentProductId: string | null; name: string; model: string | null; unit: string; quantity: number }[] = [];
+    for (const it of items) {
+      const p = byId.get(it.productId);
+      if (!p || !p.isActive) throw badRequest('Hàng hóa không tồn tại hoặc đã ngừng sử dụng');
+      if (!p.parentId && !p.taskTypeIds.includes(taskTypeId)) throw badRequest(`"${p.name}" không dùng cho loại công việc này`);
+      if (p.parentId && !mains.has(p.parentId)) throw badRequest(`Phụ kiện "${p.name}" phải đi kèm hàng chính "${p.parent?.name}"`);
+      out.push({ productId: p.id, parentProductId: p.parentId, name: p.name, model: p.model, unit: p.unit, quantity: it.quantity });
+    }
+    // Hàng chính trước, phụ kiện ngay sau hàng chính của nó
+    const rank = (x: (typeof out)[number]) => [...mains].indexOf(x.parentProductId ?? x.productId);
+    return out.sort((a, b) => rank(a) - rank(b) || Number(!!a.parentProductId) - Number(!!b.parentProductId));
   }
 
   /** Mở rộng đối tượng được giao thành danh sách người */
@@ -179,6 +204,11 @@ export class TasksService {
     if (startDate && startDate > dueAt) throw badRequest('Ngày bắt đầu phải trước thời hạn hoàn thành');
     if (dueAt.getTime() < Date.now() - 60_000) throw badRequest('Thời hạn hoàn thành phải ở tương lai');
     const customFields = this.validateCustomFields(taskType.fields, dto.customFields);
+    const items = parentTaskId ? [] : await this.resolveItems(dto.taskTypeId, dto.items);
+    if (dto.customerId && !parentTaskId) {
+      const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
+      if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
+    }
 
     const { userIds, defaultOwner, deptFromTarget } = await this.expandTargets(dto);
     const collaboratorIds = [...new Set(dto.collaboratorIds ?? [])];
@@ -200,12 +230,13 @@ export class TasksService {
         ownerId: user.id,
         collaborators: [],
         customFields,
+        items,
         dueAt,
         startDate,
         departmentId: dto.departmentId ?? deptFromTarget ?? user.departmentId ?? null,
       });
       for (const uid of userIds) {
-        await this.create(user, { ...dto, assignMode: 'SHARED', targets: [{ type: 'USER', id: uid }], ownerId: uid, collaboratorIds: [], recurrence: undefined }, meta, parent.id);
+        await this.create(user, { ...dto, assignMode: 'SHARED', targets: [{ type: 'USER', id: uid }], ownerId: uid, collaboratorIds: [], recurrence: undefined, customerId: undefined, items: undefined }, meta, parent.id);
       }
       return this.get(user, parent.id);
     }
@@ -215,7 +246,7 @@ export class TasksService {
     const owner = await this.prisma.user.findUnique({ where: { id: ownerId } });
     const departmentId = dto.departmentId ?? deptFromTarget ?? owner?.departmentId ?? null;
     const collaborators = workers.filter((id) => id !== ownerId);
-    const task = await this.createRecord(user, dto, meta, { taskType, ownerId, collaborators, customFields, dueAt, startDate, departmentId, parentTaskId });
+    const task = await this.createRecord(user, dto, meta, { taskType, ownerId, collaborators, customFields, items, dueAt, startDate, departmentId, parentTaskId });
     if (dto.recurrence && taskType.isRecurring && !parentTaskId) await this.saveRecurrence(user, dto, task.id);
     return this.get(user, task.id);
   }
@@ -229,6 +260,7 @@ export class TasksService {
       ownerId: string;
       collaborators: string[];
       customFields: Record<string, unknown>;
+      items?: unknown[];
       dueAt: Date;
       startDate: Date | null;
       departmentId: string | null;
@@ -254,7 +286,11 @@ export class TasksService {
           dueAt: o.dueAt,
           startDate: o.startDate,
           parentTaskId: o.parentTaskId ?? null,
+          // Đơn hàng: chỉ công việc gốc mang khách hàng và giai đoạn (công việc con theo công việc cha)
+          customerId: !o.parentTaskId && dto.customerId ? dto.customerId : null,
+          orderStage: !o.parentTaskId && dto.customerId ? 'PRODUCTION' : null,
           customFields: o.customFields as Prisma.InputJsonValue,
+          items: (o.items ?? []) as Prisma.InputJsonValue,
           approvalSteps: steps as unknown as Prisma.InputJsonValue,
           reminderOffsets: (dto.reminderDays ?? []).map((d) => d * 1440),
           createdBy: user.id,
@@ -325,6 +361,9 @@ export class TasksService {
       case 'created':
         and.push({ assignerId: user.id });
         break;
+      case 'invoice':
+        and.push({ orderStage: 'AWAITING_INVOICE', status: { not: 'CANCELLED' } });
+        break;
       case 'approval':
         and.push(
           user.permissions.has(P.TASK_APPROVE_ANY)
@@ -335,9 +374,12 @@ export class TasksService {
     }
     if (q.status?.length) and.push({ status: { in: q.status } });
     if (q.priorityId) and.push({ priorityId: q.priorityId });
-    if (q.taskTypeId) and.push({ taskTypeId: q.taskTypeId });
     if (q.departmentId) and.push({ departmentId: q.departmentId });
     if (q.assignerId) and.push({ assignerId: q.assignerId });
+    if (q.customerId) and.push({ customerId: q.customerId });
+    if (q.orderStage === 'ORDER') and.push({ customerId: { not: null } });
+    else if (q.orderStage === 'NONE') and.push({ customerId: null });
+    else if (q.orderStage) and.push({ orderStage: q.orderStage as OrderStage });
     if (q.assigneeId) and.push({ participants: { some: { userId: q.assigneeId, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
     if (q.dueFrom) and.push({ dueAt: { gte: new Date(q.dueFrom) } });
     if (q.dueTo) and.push({ dueAt: { lte: new Date(q.dueTo) } });
@@ -345,7 +387,14 @@ export class TasksService {
     if (q.dueSoon) and.push({ dueAt: { gte: now, lte: new Date(now.getTime() + 3 * 86400_000) }, status: { in: OPEN_STATUSES } });
     if (q.rework) and.push({ isRework: true, status: { in: OPEN_STATUSES } });
     if (q.slow) and.push({ id: { in: await this.slowTaskIds() } });
-    if (q.search) and.push({ OR: [{ title: { contains: q.search, mode: 'insensitive' } }, { code: { contains: q.search, mode: 'insensitive' } }] });
+    if (q.search)
+      and.push({
+        OR: [
+          { title: { contains: q.search, mode: 'insensitive' } },
+          { code: { contains: q.search, mode: 'insensitive' } },
+          { customer: { OR: [{ name: { contains: q.search, mode: 'insensitive' } }, { code: { equals: q.search.trim(), mode: 'insensitive' } }] } },
+        ],
+      });
 
     const sortMap: Record<string, Prisma.TaskOrderByWithRelationInput> = {
       dueAt: { dueAt: 'asc' },
@@ -359,6 +408,11 @@ export class TasksService {
       progress: { progressPercent: 'asc' },
       '-progress': { progressPercent: 'desc' },
     };
+    // Đếm theo loại công việc với mọi bộ lọc khác (để hiện nhanh các loại kèm số lượng)
+    const typeCounts = q.withTypeCounts
+      ? (await this.prisma.task.groupBy({ by: ['taskTypeId'], where: { AND: [...and] }, _count: { _all: true } })).map((r) => ({ taskTypeId: r.taskTypeId, count: r._count._all }))
+      : undefined;
+    if (q.taskTypeId) and.push({ taskTypeId: q.taskTypeId });
     const where: Prisma.TaskWhereInput = { AND: and };
     const [items, total] = await Promise.all([
       this.prisma.task.findMany({
@@ -370,7 +424,7 @@ export class TasksService {
       }),
       this.prisma.task.count({ where }),
     ]);
-    return paged(items.map((t) => this.decorateListItem(t)), total, q);
+    return { ...paged(items.map((t) => this.decorateListItem(t)), total, q), typeCounts };
   }
 
   decorateListItem<T extends { dueAt: Date; status: TaskStatus; completedAt: Date | null; internalNote?: string | null; approvalSteps?: unknown }>(t: T) {
@@ -396,6 +450,7 @@ export class TasksService {
         taskType: { include: { fields: { orderBy: { sortOrder: 'asc' } }, requiredDocuments: true } },
         priority: true,
         department: { select: { id: true, name: true } },
+        customer: { select: { id: true, code: true, name: true, taxCode: true, representative: true, address: true, email: true } },
         assigner: { select: { id: true, fullName: true, position: { select: { name: true } } } },
         participants: { include: { user: { select: { id: true, fullName: true, department: { select: { name: true } } } } } },
         watchers: true,
@@ -410,7 +465,7 @@ export class TasksService {
     });
     const steps = (t.approvalSteps as unknown as ApprovalStepSnapshot[]) ?? [];
     const userIds = [
-      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId)]),
+      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : [])]),
     ];
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
     const targetNames = await this.targetNames(t.targets);
@@ -421,6 +476,8 @@ export class TasksService {
       isOverdue: OPEN_STATUSES.includes(t.status) && t.dueAt < new Date(),
       approvalSteps: steps.map((s) => ({ ...s, approverName: names.get(s.approverId) })),
       watchers: t.watchers.map((w) => ({ userId: w.userId, fullName: names.get(w.userId) })),
+      productionDoneByName: t.productionDoneBy ? names.get(t.productionDoneBy) : t.productionDoneAt ? 'Tự động khi được duyệt' : undefined,
+      invoicedByName: t.invoicedBy ? names.get(t.invoicedBy) : undefined,
       targets: t.targets.map((x) => ({ ...x, name: targetNames.get(x.targetId) })),
       submissions: t.submissions.map((s) => ({
         ...s,
@@ -434,6 +491,7 @@ export class TasksService {
         isSupervisor: acc.isSupervisor,
         isApprover: acc.isApprover,
         isWatcher: acc.isWatcher,
+        isAccountant: acc.isAccountant,
       },
       can: acc.can,
     };
@@ -477,6 +535,22 @@ export class TasksService {
       changes.customFields = { from: before.customFields, to: data.customFields };
     }
     if (dto.reminderDays) data.reminderOffsets = dto.reminderDays.map((d) => d * 1440);
+    if (dto.items && !before.parentTaskId) {
+      data.items = (await this.resolveItems(before.taskTypeId, dto.items)) as Prisma.InputJsonValue;
+      if (JSON.stringify(data.items) !== JSON.stringify(before.items)) changes.items = { from: before.items, to: data.items };
+      else delete data.items;
+    }
+    if (dto.customerId !== undefined && dto.customerId !== before.customerId && !before.parentTaskId) {
+      if (dto.customerId) {
+        const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
+        if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
+        data.customerId = dto.customerId;
+        if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
+      } else {
+        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null });
+      }
+      changes.customerId = { from: before.customerId, to: dto.customerId };
+    }
 
     const ownerId = before.participants.find((p) => p.role === 'OWNER')!.userId;
     const newCollabs = dto.collaboratorIds ? [...new Set(dto.collaboratorIds)].filter((x) => x !== ownerId) : undefined;

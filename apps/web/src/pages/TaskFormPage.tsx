@@ -1,16 +1,77 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Paperclip, Trash2 } from 'lucide-react';
+import { Loader2, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { CustomerDialog } from '../components/CustomerDialog';
 import { ErrorBox, Field, PageHeader, Spinner, UserPicker, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fSize, toLocalInput } from '../lib/format';
-import type { UserLite } from '../lib/types';
-import { useRefData } from './TaskListPage';
+import { fSize, orderTitle, toLocalInput } from '../lib/format';
+import type { Customer, Product, TaskItem, UserLite } from '../lib/types';
+import { useCustomers, useRefData } from './TaskListPage';
+
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
 
 type TargetKind = 'USER' | 'DEPARTMENT' | 'TEAM';
 const REMINDER_CHOICES = [1, 3, 5, 7];
+
+/** Danh sách hàng gửi lên: chỉ phụ kiện của hàng chính đã chọn */
+function selectedItems(products: Product[], value: Record<string, number>) {
+  const out: { productId: string; quantity: number }[] = [];
+  for (const p of products) {
+    if (!value[p.id]) continue;
+    out.push({ productId: p.id, quantity: value[p.id] });
+    for (const a of p.accessories ?? []) if (value[a.id]) out.push({ productId: a.id, quantity: value[a.id] });
+  }
+  return out;
+}
+
+/** Tích chọn hàng chính, phụ kiện đi kèm và điền số lượng */
+function ItemsPicker({ products, value, onChange }: { products: Product[]; value: Record<string, number>; onChange: (v: Record<string, number>) => void }) {
+  const toggle = (id: string, on: boolean, qty = 1, also: Product[] = []) => {
+    const n = { ...value };
+    if (on) n[id] = n[id] || qty;
+    else {
+      delete n[id];
+      for (const a of also) delete n[a.id];
+    }
+    onChange(n);
+  };
+  const setQty = (id: string, q: number) => onChange({ ...value, [id]: Math.max(1, Math.floor(q) || 1) });
+  const row = (p: Product, accessory?: boolean, parent?: Product) => {
+    const on = !!value[p.id];
+    return (
+      <div key={p.id} className={`flex items-center gap-3 px-3 py-2 ${accessory ? 'pl-9' : ''}`}>
+        <label className="flex flex-1 items-center gap-2 text-sm cursor-pointer">
+          <input type="checkbox" className="size-4 accent-ink" checked={on} onChange={(e) => toggle(p.id, e.target.checked, 1, p.accessories)} disabled={accessory && !value[parent!.id]} />
+          <span className={accessory ? '' : 'font-medium text-ink'}>{p.name}</span>
+          {p.model && <span className="text-muted tabular">{p.model}</span>}
+        </label>
+        {on && (
+          <span className="flex items-center gap-1.5 text-sm">
+            <input type="number" min={1} className="input min-h-9 w-24 text-right tabular" value={value[p.id]} onChange={(e) => setQty(p.id, Number(e.target.value))} aria-label={`Số lượng ${p.name}`} />
+            <span className="w-10 text-muted">{p.unit}</span>
+          </span>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className="divide-y divide-line rounded-md border border-line">
+      {products.map((p) => (
+        <div key={p.id}>
+          {row(p)}
+          {!!value[p.id] && p.accessories?.length ? (
+            <div className="border-t border-dashed border-line bg-paper/60">
+              <div className="px-9 pt-2 text-xs font-medium text-muted">Phụ kiện đi kèm</div>
+              {p.accessories.map((a) => row(a, true, p))}
+            </div>
+          ) : null}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function Section({ title, children, hint }: { title: string; children: React.ReactNode; hint?: string }) {
   return (
@@ -30,6 +91,14 @@ export function TaskFormPage() {
   const toast = useToast();
   const { me } = useAuth();
   const ref = useRefData();
+  const [sp] = useSearchParams();
+  const customersQ = useCustomers();
+  const customers = customersQ.data ?? [];
+  const [customerId, setCustomerId] = useState('');
+  const [autoTitle, setAutoTitle] = useState('');
+  const [rememberDefaults, setRememberDefaults] = useState(false);
+  const [newCustomer, setNewCustomer] = useState(false);
+  const [items, setItems] = useState<Record<string, number>>({});
   const assignable = useQuery({ queryKey: ['assignable'], queryFn: () => api.get<UserLite[]>('/users/assignable') });
   const directory = useQuery({ queryKey: ['directory'], queryFn: () => api.get<UserLite[]>('/users/directory') });
   const teams = useQuery({ queryKey: ['teams'], queryFn: () => api.get('/teams') });
@@ -73,9 +142,42 @@ export function TaskFormPage() {
     setSupervisors(t.participants.filter((p: any) => p.role === 'SUPERVISOR').map((p: any) => p.userId));
     setWatchers(t.watchers.map((w: any) => w.userId));
     setReminders((t.reminderOffsets ?? []).map((m: number) => m / 1440));
+    setCustomerId(t.customerId ?? '');
+    setItems(Object.fromEntries((t.items ?? []).map((i: TaskItem) => [i.productId, i.quantity])));
   }, [existing.data]);
 
+  /** Mẫu đơn hàng: chọn khách hàng thì tự điền tên, loại công việc, người phụ trách */
+  const applyCustomer = (id: string, list: Customer[] = customers) => {
+    setCustomerId(id);
+    setRememberDefaults(false);
+    if (editing) return;
+    const c = list.find((x) => x.id === id);
+    if (!c) {
+      if (autoTitle && f.title === autoTitle) { set('title', ''); setAutoTitle(''); }
+      return;
+    }
+    const title = orderTitle(c.code);
+    if (!f.title.trim() || f.title === autoTitle) { set('title', title); setAutoTitle(title); }
+    const typeId = c.defaultTaskTypeId ?? ref.types.find((t: any) => plain(t.name) === 'san xuat' || plain(t.name).startsWith('san xuat'))?.id;
+    if (typeId && ref.types.some((t: any) => t.id === typeId)) set('taskTypeId', typeId);
+    if (c.defaultOwnerId) {
+      setKind('USER');
+      setMode('SHARED');
+      setAssignees([c.defaultOwnerId]);
+      setOwnerId(c.defaultOwnerId);
+      setCollabs(c.defaultCollaboratorIds.filter((x) => x !== c.defaultOwnerId));
+    }
+  };
+  useEffect(() => {
+    const pre = sp.get('customerId');
+    if (!editing && pre && customers.length && ref.types.length && !customerId) applyCustomer(pre);
+  }, [customers.length, ref.types.length]); // eslint-disable-line
+  const customer = customers.find((c) => c.id === customerId);
+  const ownerNow = kind === 'USER' ? (mode === 'SHARED' ? ownerId || assignees[0] : '') : '';
+  const defaultsDiffer = !!customer && !!ownerNow && (customer.defaultOwnerId !== ownerNow || [...customer.defaultCollaboratorIds].sort().join() !== [...collabs.filter((c) => c !== ownerNow), ...assignees.filter((a) => a !== ownerNow)].sort().join());
+
   const type = ref.types.find((t: any) => t.id === f.taskTypeId);
+  const products = useQuery({ queryKey: ['products', f.taskTypeId], queryFn: () => api.get<Product[]>('/products', { taskTypeId: f.taskTypeId }), enabled: !!f.taskTypeId && !existing.data?.parentTaskId });
   const workers = useMemo(() => {
     if (kind === 'USER') return assignees;
     return [];
@@ -93,10 +195,10 @@ export function TaskFormPage() {
     setErr(null);
     if (!f.dueAt) return setErr(new Error('Vui lòng chọn thời hạn hoàn thành'));
     const common = {
-      title: f.title, priorityId: f.priorityId, description: f.description || undefined, objective: f.objective || undefined,
-      expectedOutput: f.expectedOutput || undefined, acceptanceCriteria: f.acceptanceCriteria || undefined, internalNote: f.internalNote || undefined,
+      title: f.title, priorityId: f.priorityId, description: f.description || undefined, internalNote: f.internalNote || undefined,
       startDate: f.startDate ? new Date(f.startDate).toISOString() : undefined, dueAt: new Date(f.dueAt).toISOString(),
-      customFields: f.customFields, supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
+      items: products.data?.length || existing.data?.items?.length ? selectedItems(products.data ?? [], items) : undefined,
+      customFields: f.customFields, customerId: customerId || (editing && existing.data?.customerId ? null : undefined), supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
     };
     setBusy(true);
     try {
@@ -120,6 +222,12 @@ export function TaskFormPage() {
           recurrence: type?.isRecurring && recurring.on ? { frequency: recurring.frequency, interval: recurring.interval, durationDays: recurring.durationDays } : undefined,
         });
         taskId = r.id;
+        if (rememberDefaults && customer && ownerNow) {
+          const collabIds = [...new Set([...assignees, ...collabs])].filter((x) => x !== ownerNow);
+          await api.put(`/customers/${customer.id}`, { ...customer, defaultOwnerId: ownerNow, defaultCollaboratorIds: collabIds })
+            .then(() => qc.invalidateQueries({ queryKey: ['customers'] }))
+            .catch((e) => toast(`Không lưu được người phụ trách mặc định: ${e.message}`, 'err'));
+        }
       }
       for (const file of files) {
         const fd = new FormData();
@@ -148,6 +256,18 @@ export function TaskFormPage() {
       <ErrorBox error={err} />
 
       <Section title="Nội dung công việc">
+        {!existing.data?.parentTaskId && (
+          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? 'Sau khi sản xuất xong, đơn tự chuyển phòng kế toán để xuất hóa đơn' : 'Bỏ trống nếu không phải đơn hàng'}>
+            <div className="flex gap-2">
+              <select className="input" value={customerId} onChange={(e) => applyCustomer(e.target.value)} aria-label="Khách hàng">
+                <option value="">— Không phải đơn hàng —</option>
+                {customers.map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
+                {editing && existing.data?.customer && !customers.some((c) => c.id === existing.data.customerId) && <option value={existing.data.customerId}>{existing.data.customer.code} · {existing.data.customer.name}</option>}
+              </select>
+              <button type="button" className="btn-secondary shrink-0" onClick={() => setNewCustomer(true)}><Plus className="size-4" /> Khách hàng mới</button>
+            </div>
+          </Field>
+        )}
         <Field label="Tên công việc" required className="sm:col-span-2">
           <input className="input" value={f.title} onChange={(e) => set('title', e.target.value)} required minLength={3} maxLength={300} />
         </Field>
@@ -164,9 +284,12 @@ export function TaskFormPage() {
         <Field label="Nội dung và mô tả chi tiết" className="sm:col-span-2">
           <textarea className="textarea min-h-32" value={f.description} onChange={(e) => set('description', e.target.value)} />
         </Field>
-        <Field label="Mục tiêu cần đạt"><textarea className="textarea" value={f.objective} onChange={(e) => set('objective', e.target.value)} /></Field>
-        <Field label="Yêu cầu đầu ra"><textarea className="textarea" value={f.expectedOutput} onChange={(e) => set('expectedOutput', e.target.value)} /></Field>
-        <Field label="Tiêu chí đánh giá hoàn thành" className="sm:col-span-2"><textarea className="textarea" value={f.acceptanceCriteria} onChange={(e) => set('acceptanceCriteria', e.target.value)} /></Field>
+        {(products.data?.length ?? 0) > 0 && (
+          <div className="sm:col-span-2">
+            <span className="label">Hàng hóa và phụ kiện</span>
+            <ItemsPicker products={products.data!} value={items} onChange={setItems} />
+          </div>
+        )}
         {type?.fields?.map((fd: any) => (
           <Field key={fd.id} label={fd.label} required={fd.isRequired}>
             {fd.fieldType === 'TEXTAREA' ? (
@@ -288,6 +411,12 @@ export function TaskFormPage() {
             <UserPicker users={assignableUsers} value={collabs} onChange={setCollabs} exclude={[...workers, ...(editing ? existing.data.participants.filter((p: any) => p.role === 'OWNER').map((p: any) => p.userId) : [])]} />
           </Field>
         )}
+        {!editing && defaultsDiffer && (
+          <label className="flex items-start gap-2 rounded-md bg-sky-50 px-3 py-2 text-sm sm:col-span-2">
+            <input type="checkbox" className="mt-0.5 size-4 accent-ink" checked={rememberDefaults} onChange={(e) => setRememberDefaults(e.target.checked)} />
+            <span>Ghi nhớ người được giao này cho các đơn sau của <b className="font-medium">{customer!.name}</b></span>
+          </label>
+        )}
         <Field label="Người giám sát"><UserPicker users={allUsers} value={supervisors} onChange={setSupervisors} /></Field>
         <Field label="Người theo dõi" hint="Nhận thông báo, không tham gia thực hiện"><UserPicker users={allUsers} value={watchers} onChange={setWatchers} /></Field>
         {!editing && (
@@ -324,6 +453,7 @@ export function TaskFormPage() {
         <button className="btn-primary" disabled={busy}>{busy && <Loader2 className="size-4 animate-spin" />} {editing ? 'Lưu thay đổi' : 'Giao việc'}</button>
       </div>
       {!editing && me && <p className="text-center text-xs text-muted">Người giao việc: {me.fullName}</p>}
+      <CustomerDialog open={newCustomer} onClose={() => setNewCustomer(false)} onSaved={(c) => { customersQ.refetch().then((r) => applyCustomer(c.id, r.data ?? [])); }} />
     </form>
   );
 }

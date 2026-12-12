@@ -38,6 +38,11 @@ export interface TaskCan {
   uploadAcceptance: boolean;
   /** Bổ sung hồ sơ dưới một tài liệu đã có (ví dụ khi được góp ý "thiếu hợp đồng") */
   supplement: boolean;
+  /** Đơn hàng: báo sản xuất xong, chuyển kế toán */
+  handoverProduction: boolean;
+  /** Đơn hàng: kế toán xác nhận đã xuất hóa đơn / hoàn tác */
+  invoice: boolean;
+  undoInvoice: boolean;
 }
 
 export interface TaskAccess {
@@ -48,6 +53,7 @@ export interface TaskAccess {
   isSupervisor: boolean;
   isApprover: boolean; // người phê duyệt của bước hiện tại
   isWatcher: boolean;
+  isAccountant: boolean;
   manages: boolean; // quản lý theo phạm vi
   can: TaskCan;
 }
@@ -73,7 +79,9 @@ export class TaskAccessService {
     const editAny = user.permissions.has(P.TASK_EDIT_ANY);
     const involved = isAssigner || isOwner || isCollaborator || isSupervisor || isApproverAny || isWatcher;
     const manages = viewAll || (await this.scope.managesTask(user, task));
-    const view = !task.deletedAt && (viewAll || involved || manages);
+    const isAccountant = !!task.orderStage && (await this.scope.isAccountant(user));
+    const atAccounting = task.orderStage === 'AWAITING_INVOICE' || task.orderStage === 'INVOICED';
+    const view = !task.deletedAt && (viewAll || involved || manages || (isAccountant && atAccounting));
     const s = task.status;
     const open = OPEN_STATUSES.includes(s);
     const worker = isOwner || isCollaborator;
@@ -103,8 +111,11 @@ export class TaskAccessService {
       uploadExecution: view && (s === 'IN_PROGRESS' || s === 'TODO') && worker,
       uploadAcceptance: view && ((s === 'IN_PROGRESS' && worker) || isApprover),
       supplement: view && open && (isAssigner || editAny || worker),
+      handoverProduction: view && task.orderStage === 'PRODUCTION' && s !== 'CANCELLED' && (worker || controller),
+      invoice: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && (isAccountant || editAny),
+      undoInvoice: view && task.orderStage === 'INVOICED' && (isAccountant || editAny),
     };
-    return { task, isAssigner, isOwner, isCollaborator, isSupervisor, isApprover, isWatcher, manages, can };
+    return { task, isAssigner, isOwner, isCollaborator, isSupervisor, isApprover, isWatcher, isAccountant, manages, can };
   }
 
   /** Nạp công việc và kiểm tra quyền xem. Công việc ngoài phạm vi trả 404 để không lộ sự tồn tại. */
