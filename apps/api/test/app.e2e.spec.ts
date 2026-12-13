@@ -776,6 +776,32 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect((await as('nv.nam').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(403);
   });
 
+  it('sau khi chuyển kế toán, thành viên phòng kế toán đẩy được tài liệu thực hiện', async () => {
+    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV tài liệu kế toán', customerId: htv }));
+    const id = r.body.id;
+    const up = (user: string, extra: Record<string, string> = {}) => {
+      let q = request(http).post(`/api/v1/tasks/${id}/documents`).set('Authorization', `Bearer ${tokens[user]}`).field('category', 'EXECUTION');
+      for (const [k, v] of Object.entries(extra)) q = q.field(k, v);
+      return q.attach('file', Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF'), 'hoa-don.pdf');
+    };
+    // chưa chuyển: kế toán không thấy đơn
+    expect((await up('nv.lan')).status).toBe(404);
+    await as('nv.nam').post(`/tasks/${id}/order/handover`).expect(200);
+    const lan = await as('nv.lan').get(`/tasks/${id}`);
+    expect(lan.body.can.uploadExecution).toBe(true);
+    expect(lan.body.can.supplement).toBe(true);
+    expect(lan.body.can.uploadAssignment).toBe(false);
+    expect(lan.body.can.uploadAcceptance).toBe(false);
+    const doc = await up('nv.lan');
+    expect(doc.status).toBe(201);
+    expect((await up('tp.ketoan', { parentId: doc.body.documentId })).status).toBe(201);
+    // đã xuất hóa đơn vẫn bổ sung được chứng từ
+    await as('nv.lan').post(`/tasks/${id}/order/invoiced`, { invoiceNo: '0000456' }).expect(200);
+    expect((await up('nv.lan')).status).toBe(201);
+    // người ngoài phòng kế toán, không tham gia đơn vẫn không tải lên được
+    expect((await up('nv.linh')).status).toBe(404);
+  });
+
   it('gợi ý khách hàng cho việc cũ theo tên và gán hàng loạt', async () => {
     const a = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng TTO đặt 05/12/2026' }));
     const b = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng công ty CT 12/12/2026' }));
