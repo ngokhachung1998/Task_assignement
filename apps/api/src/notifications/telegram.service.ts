@@ -211,18 +211,30 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
     return n.taskId ? `${base}/tasks/${n.taskId}` : `${base}/notifications`;
   }
 
-  private async sendTo(chatId: string, text: string): Promise<'ok' | 'gone' | 'error'> {
+  /** Lỗi gửi gần nhất, hiện ở Cấu hình > Telegram để dễ tìm nguyên nhân */
+  lastError: { at: Date; chatId: string; message: string } | null = null;
+
+  private async sendTo(chatId: string, text: string, plain = false): Promise<'ok' | 'gone' | 'error'> {
     try {
-      await this.call('sendMessage', { chat_id: chatId, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true } });
+      await this.call('sendMessage', { chat_id: chatId, text: plain ? htmlToPlain(text) : text, ...(plain ? {} : { parse_mode: 'HTML' }), link_preview_options: { is_disabled: true } });
       return 'ok';
     } catch (e) {
       const err = e as TelegramError;
       if (err.code === 429 && err.retryAfter && err.retryAfter <= 5) {
         await sleep(err.retryAfter * 1000);
-        return this.sendTo(chatId, text);
+        return this.sendTo(chatId, text, plain);
       }
       // Người dùng chặn bot hoặc xóa chat: bỏ liên kết để không gửi nữa
-      if (err.code === 403 || (err.code === 400 && /chat not found/i.test(err.message))) return 'gone';
+      if (err.code === 403 || (err.code === 400 && /chat not found/i.test(err.message))) {
+        this.lastError = { at: new Date(), chatId, message: err.message };
+        return 'gone';
+      }
+      // Telegram từ chối định dạng (ví dụ liên kết không hợp lệ): gửi lại dạng chữ thường
+      if (err.code === 400 && !plain) {
+        this.logger.warn(`Telegram từ chối tin định dạng (${err.message}), gửi lại dạng chữ thường`);
+        return this.sendTo(chatId, text, true);
+      }
+      this.lastError = { at: new Date(), chatId, message: err.message };
       this.logger.warn(`Gửi Telegram lỗi (${err.code}): ${err.message}`);
       return 'error';
     }
@@ -272,5 +284,16 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
 }
 
 export const TELEGRAM_GROUP_TYPE_KEYS = Object.keys(NOTIFICATION_TYPES).filter((k) => k !== 'PASSWORD_RESET_REQUEST');
+
+/** Bỏ thẻ HTML, giữ địa chỉ liên kết dạng chữ */
+export function htmlToPlain(html: string) {
+  return html
+    .replace(/<a href="([^"]*)">([^<]*)<\/a>/g, '$2: $1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&');
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

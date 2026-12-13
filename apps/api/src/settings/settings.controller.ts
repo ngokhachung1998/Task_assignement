@@ -167,6 +167,13 @@ export class SettingsController {
     if (p.groupTypes) p.groupTypes = [...new Set(p.groupTypes.map(String))].filter((t) => TELEGRAM_GROUP_TYPE_KEYS.includes(t));
   }
 
+  /** Lỗi gửi Telegram gần nhất (kể từ khi API khởi động) */
+  @RequirePermission(P.SETTINGS_MANAGE)
+  @Get('telegram/status')
+  telegramStatus() {
+    return { lastError: this.telegram.lastError };
+  }
+
   /** Gửi tin thử: tới một nhóm (chatId) hoặc tới Telegram của chính mình */
   @RequirePermission(P.SETTINGS_MANAGE)
   @Post('telegram/test')

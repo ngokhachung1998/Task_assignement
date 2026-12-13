@@ -1,9 +1,11 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { Empty, ErrorBox, PageHeader, Pagination, Spinner, Tabs, useToast } from '../components/ui';
 import { api } from '../lib/api';
+import { useAuth } from '../lib/auth';
+import { PERM } from '../lib/types';
 import { fDateTime, fRelative } from '../lib/format';
 import { disablePush, enablePush, pushState, type PushState } from '../lib/pwa';
 
@@ -167,7 +169,24 @@ function TelegramLink() {
       clearTimeout(stop);
     };
   }, [waiting, linked, qc, toast]);
-  if (!q.data?.enabled) return null;
+  const { can } = useAuth();
+  if (q.isLoading) return null;
+  // Chưa bật: vẫn hiện để người dùng biết có kênh Telegram và ai cần cấu hình
+  if (!q.data?.enabled)
+    return (
+      <section className="card p-4">
+        <h2 className="font-semibold text-ink">Nhận thông báo qua Telegram</h2>
+        {q.error ? (
+          <ErrorBox error={q.error} />
+        ) : can(PERM.SETTINGS_MANAGE) ? (
+          <p className="mt-1 text-sm text-muted">
+            Chưa bật. Vào <Link className="text-sky underline" to="/settings?tab=telegram">Cấu hình hệ thống &gt; Telegram</Link>, dán mã bot từ @BotFather, tích Bật và bấm Lưu. Sau đó mục này hiện nút Liên kết Telegram.
+          </p>
+        ) : (
+          <p className="mt-1 text-sm text-muted">Quản trị viên chưa bật thông báo qua Telegram.</p>
+        )}
+      </section>
+    );
   const run = async (f: () => Promise<unknown>) => {
     setBusy(true);
     try {
@@ -241,7 +260,7 @@ function DevicePush() {
   };
   return (
     <section className="card p-4">
-      <h2 className="font-semibold text-ink">Thông báo trên thiết bị này</h2>
+      <h2 className="font-semibold text-ink">Thông báo trên thiết bị này (trình duyệt)</h2>
       <p className={clsx('mt-1 text-sm', state === 'on' ? 'text-jade' : 'text-muted')}>{PUSH_TEXT[state]}</p>
       <div className="mt-3 flex flex-wrap gap-2">
         {state === 'off' && <button className="btn-primary" disabled={busy} onClick={() => run(enablePush)}>Bật thông báo</button>}
