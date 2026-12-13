@@ -19,6 +19,11 @@ interface TgUpdate {
 /** Gọi Bot API; kiểm thử thay bằng hàm giả. Trả về `result` hoặc ném lỗi có `code` (mã lỗi Telegram). */
 export type TelegramTransport = (token: string, method: string, body: Record<string, unknown>, signal?: AbortSignal) => Promise<any>;
 
+interface TgButton {
+  text: string;
+  url: string;
+}
+
 export class TelegramError extends Error {
   constructor(message: string, public code: number, public retryAfter?: number) {
     super(message);
@@ -194,12 +199,16 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
     const lines = [`<b>${escapeTgHtml(n.title)}</b>`];
     if (n.body) lines.push(escapeTgHtml(n.body.slice(0, 3000)));
     if (extra) lines.push(extra);
-    const link = this.link(n);
-    if (link) lines.push('', `<a href="${escapeTgHtml(link)}">Mở trên hệ thống</a>`);
     return lines.join('\n');
   }
 
-  private link(n: TelegramMessage) {
+  /** Nút bấm mở thẳng công việc (hoặc trang thông báo) trên hệ thống */
+  private button(n: { taskId?: string | null }): TgButton | null {
+    const url = this.link(n);
+    return url ? { text: n.taskId ? 'Mở công việc' : 'Mở hệ thống', url } : null;
+  }
+
+  private link(n: { taskId?: string | null }) {
     const base = (process.env.APP_URL || '').replace(/\/+$/, '');
     try {
       const host = new URL(base).hostname;
@@ -214,25 +223,28 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
   /** Lỗi gửi gần nhất, hiện ở Cấu hình > Telegram để dễ tìm nguyên nhân */
   lastError: { at: Date; chatId: string; message: string } | null = null;
 
-  private async sendTo(chatId: string, text: string, plain = false): Promise<'ok' | 'gone' | 'error'> {
+  private async sendTo(chatId: string, text: string, button: TgButton | null = null, plain = false): Promise<'ok' | 'gone' | 'error'> {
     try {
-      await this.call('sendMessage', { chat_id: chatId, text: plain ? htmlToPlain(text) : text, ...(plain ? {} : { parse_mode: 'HTML' }), link_preview_options: { is_disabled: true } });
+      const body = plain
+        ? { text: htmlToPlain(text) + (button ? `\n\n${button.text}: ${button.url}` : '') }
+        : { text, parse_mode: 'HTML', ...(button ? { reply_markup: { inline_keyboard: [[button]] } } : {}) };
+      await this.call('sendMessage', { chat_id: chatId, ...body, link_preview_options: { is_disabled: true } });
       return 'ok';
     } catch (e) {
       const err = e as TelegramError;
       if (err.code === 429 && err.retryAfter && err.retryAfter <= 5) {
         await sleep(err.retryAfter * 1000);
-        return this.sendTo(chatId, text, plain);
+        return this.sendTo(chatId, text, button, plain);
       }
       // Người dùng chặn bot hoặc xóa chat: bỏ liên kết để không gửi nữa
       if (err.code === 403 || (err.code === 400 && /chat not found/i.test(err.message))) {
         this.lastError = { at: new Date(), chatId, message: err.message };
         return 'gone';
       }
-      // Telegram từ chối định dạng (ví dụ liên kết không hợp lệ): gửi lại dạng chữ thường
+      // Telegram từ chối định dạng hoặc nút (ví dụ địa chỉ không hợp lệ): gửi lại dạng chữ thường, kèm đường dẫn
       if (err.code === 400 && !plain) {
         this.logger.warn(`Telegram từ chối tin định dạng (${err.message}), gửi lại dạng chữ thường`);
-        return this.sendTo(chatId, text, true);
+        return this.sendTo(chatId, text, button, true);
       }
       this.lastError = { at: new Date(), chatId, message: err.message };
       this.logger.warn(`Gửi Telegram lỗi (${err.code}): ${err.message}`);
@@ -252,7 +264,7 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
       });
       const text = this.format(n);
       for (const u of users) {
-        const r = await this.sendTo(u.telegramChatId!, text);
+        const r = await this.sendTo(u.telegramChatId!, text, this.button(n));
         if (r === 'ok') sent++;
         if (r === 'gone') await this.prisma.user.updateMany({ where: { id: u.id, telegramChatId: u.telegramChatId }, data: { telegramChatId: null, telegramLinkedAt: null } });
       }
@@ -265,7 +277,7 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
         if (names.length && g.chatId) byChat.set(g.chatId, [...(byChat.get(g.chatId) ?? []), ...names]);
       }
       for (const [chatId, names] of byChat) {
-        if ((await this.sendTo(chatId, this.format(n, `Người nhận: ${escapeTgHtml([...new Set(names)].join(', '))}`))) === 'ok') sent++;
+        if ((await this.sendTo(chatId, this.format(n, `Người nhận: ${escapeTgHtml([...new Set(names)].join(', '))}`), this.button(n))) === 'ok') sent++;
       }
     }
     return sent;
@@ -278,7 +290,7 @@ export class TelegramService implements OnModuleInit, OnApplicationShutdown {
 
   /** Tin thử cho một người dùng hoặc một nhóm */
   async sendTest(chatId: string, who: string) {
-    const r = await this.sendTo(chatId, `<b>Thông báo thử</b>\nTelegram đã nhận được thông báo từ hệ thống giao việc (${escapeTgHtml(who)}).`);
+    const r = await this.sendTo(chatId, `<b>Thông báo thử</b>\nTelegram đã nhận được thông báo từ hệ thống giao việc (${escapeTgHtml(who)}).`, this.button({}));
     return r === 'ok';
   }
 }

@@ -734,19 +734,24 @@ describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
     expect(sentTo('-100200300')).toHaveLength(1);
     await as('nv.lan').put('/notifications/preferences', { items: [{ type: 'TASK_ASSIGNED', inApp: true, email: false, telegram: true }] });
 
-    // Telegram từ chối tin định dạng (ví dụ liên kết) -> gửi lại dạng chữ thường, vẫn tới nơi
+    // Telegram từ chối nút (ví dụ địa chỉ không hợp lệ) -> gửi lại dạng chữ thường kèm đường dẫn, vẫn tới nơi
     const oldUrl = process.env.APP_URL;
     process.env.APP_URL = 'http://192.168.1.10:8080';
     const base = tg.transport;
+    // bình thường: nút "Mở công việc" mở thẳng công việc
+    calls.length = 0;
+    await tg.sendNow([ids['nv.lan']], [], { type: 'TASK_COMMENT', title: 'Bình luận', taskId: 'abc' });
+    expect(sentTo('555')[0].body.reply_markup).toEqual({ inline_keyboard: [[{ text: 'Mở công việc', url: 'http://192.168.1.10:8080/tasks/abc' }]] });
     tg.transport = async (token, method, body) => {
-      if (method === 'sendMessage' && body.parse_mode === 'HTML' && String(body.text).includes('<a href')) throw Object.assign(new Error("Bad Request: can't parse entities"), { code: 400 });
+      if (method === 'sendMessage' && body.reply_markup) throw Object.assign(new Error('Bad Request: BUTTON_URL_INVALID'), { code: 400 });
       return base(token, method, body);
     };
     calls.length = 0;
     expect(await tg.sendNow([ids['nv.lan']], [], { type: 'TASK_COMMENT', title: 'Bình luận <mới>', taskId: 'abc' })).toBe(1);
+    expect(calls.filter((c) => c.method === 'sendMessage' && c.body.chat_id === '555')).toHaveLength(1);
     expect(sentTo('555')[0].body.parse_mode).toBeUndefined();
     expect(sentTo('555')[0].body.text).toContain('Bình luận <mới>');
-    expect(sentTo('555')[0].body.text).toContain('Mở trên hệ thống: http://192.168.1.10:8080/tasks/abc');
+    expect(sentTo('555')[0].body.text).toContain('Mở công việc: http://192.168.1.10:8080/tasks/abc');
     tg.transport = base;
     process.env.APP_URL = oldUrl;
     // nhóm sai mã -> ghi lỗi gần nhất cho quản trị viên xem
