@@ -14,7 +14,8 @@ import { connectSocket, subscribe } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
 
-interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string }
+interface NavSub { to: string; label: string; badge?: number; active: boolean }
+interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string; children?: NavSub[] }
 
 export function Layout() {
   const { me, can, logout } = useAuth();
@@ -29,6 +30,9 @@ export function Layout() {
   const approvals = useQuery({ queryKey: ['approval-count'], queryFn: () => api.get('/tasks', { view: 'approval', pageSize: 1 }), refetchInterval: 60000 });
   const showInvoice = !!me && (me.isAccountant || can(PERM.TASK_EDIT_ANY));
   const invoices = useQuery({ queryKey: ['invoice-count'], queryFn: () => api.get('/tasks', { view: 'invoice', pageSize: 1 }), refetchInterval: 60000, enabled: showInvoice });
+  // Chờ xuất hóa đơn tách 2 dòng: chưa có hóa đơn nháp / đã có hóa đơn nháp chờ ký
+  const invoiceNoDraft = useQuery({ queryKey: ['invoice-count', 'NONE'], queryFn: () => api.get('/tasks', { view: 'invoice', invoiceDraft: 'NONE', pageSize: 1 }), refetchInterval: 60000, enabled: showInvoice });
+  const invoiceSign = useQuery({ queryKey: ['invoice-count', 'HAS'], queryFn: () => api.get('/tasks', { view: 'invoice', invoiceDraft: 'HAS', pageSize: 1 }), refetchInterval: 60000, enabled: showInvoice });
 
   const chatUnread = useQuery({ queryKey: ['chat-unread'], queryFn: () => api.get<{ unread: number }>('/chat/unread'), refetchInterval: 60000 });
   const onChat = loc.pathname.startsWith('/chat');
@@ -94,7 +98,15 @@ export function Layout() {
     { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
     { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
     { to: '/tasks/approval', group: 'Công việc', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
-    { to: '/tasks/invoice', group: 'Công việc', label: 'Chờ xuất hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total },
+    {
+      to: '/tasks/invoice', group: 'Công việc', label: 'Chờ xuất hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total,
+      children: (['NONE', 'HAS'] as const).map((k) => ({
+        to: `/tasks/invoice?invoiceDraft=${k}`,
+        label: k === 'NONE' ? 'Chờ xuất nháp' : 'Chờ ký',
+        badge: (k === 'NONE' ? invoiceNoDraft : invoiceSign).data?.total,
+        active: loc.pathname === '/tasks/invoice' && new URLSearchParams(loc.search).get('invoiceDraft') === k,
+      })),
+    },
     { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
     { to: '/customers', group: 'Công việc', label: 'Khách hàng', icon: Building2, show: can(PERM.TASK_CREATE, PERM.TASKTYPE_MANAGE) || me.isAccountant || isMgr },
     { to: '/calendar', group: 'Công việc', label: 'Lịch công việc', icon: CalendarDays, show: true },
@@ -127,7 +139,7 @@ export function Layout() {
                     className={({ isActive }) =>
                       clsx(
                         'relative flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150',
-                        isActive
+                        isActive && !i.children?.some((c) => c.active)
                           ? 'bg-white/15 font-medium text-white before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:bg-white'
                           : 'text-white/75 hover:bg-white/8 hover:text-white',
                       )
@@ -141,6 +153,27 @@ export function Layout() {
                       </span>
                     )}
                   </NavLink>
+                  {i.children && (
+                    <ul className="mt-0.5 space-y-0.5">
+                      {i.children.map((c) => (
+                        <li key={c.to}>
+                          <Link
+                            to={c.to}
+                            aria-current={c.active ? 'page' : undefined}
+                            className={clsx(
+                              'relative flex min-h-9 items-center gap-3 rounded-md py-1.5 pl-[42px] pr-3 text-sm transition-colors duration-150',
+                              c.active
+                                ? 'bg-white/15 font-medium text-white before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:bg-white'
+                                : 'text-white/65 hover:bg-white/8 hover:text-white',
+                            )}
+                          >
+                            <span className="flex-1">{c.label}</span>
+                            {!!c.badge && <span className="min-w-5 rounded-full bg-white/15 px-1.5 text-center text-xs font-semibold leading-5 tabular" aria-label={`${c.badge} mục`}>{c.badge > 99 ? '99+' : c.badge}</span>}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               ))}
             </ul>

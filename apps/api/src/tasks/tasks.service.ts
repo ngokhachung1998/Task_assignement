@@ -396,6 +396,10 @@ export class TasksService {
     if (q.departmentId) and.push({ departmentId: q.departmentId });
     if (q.assignerId) and.push({ assignerId: q.assignerId });
     if (q.customerId) and.push({ customerId: q.customerId });
+    if (q.invoiceDraft) {
+      const draft: Prisma.TaskWhereInput = { documents: { some: { isDraftInvoice: true, deletedAt: null } } };
+      and.push(q.invoiceDraft === 'HAS' ? draft : { NOT: draft });
+    }
     if (q.orderStage === 'ORDER') and.push({ customerId: { not: null } });
     else if (q.orderStage === 'NONE') and.push({ customerId: null });
     else if (q.orderStage === 'READY') and.push({ orderStage: 'PRODUCTION', status: 'COMPLETED' });

@@ -393,6 +393,7 @@ function DocumentsTab({ t }: { t: any }) {
       if (extra.draftInvoice) {
         setDraftInvoice(false);
         qc.invalidateQueries({ queryKey: ['tasks'] });
+        qc.invalidateQueries({ queryKey: ['invoice-count'] });
       }
       qc.invalidateQueries({ queryKey: ['task', t.id] });
     } catch (e: any) {
@@ -400,6 +401,13 @@ function DocumentsTab({ t }: { t: any }) {
     } finally {
       setBusy(null);
     }
+  };
+  const onDocDeleted = () => {
+    docs.refetch();
+    // xóa hóa đơn nháp làm đơn quay về Chờ xuất nháp
+    qc.invalidateQueries({ queryKey: ['task', t.id] });
+    qc.invalidateQueries({ queryKey: ['tasks'] });
+    qc.invalidateQueries({ queryKey: ['invoice-count'] });
   };
   const openPreview = async (v: any) => {
     try {
@@ -473,13 +481,13 @@ function DocumentsTab({ t }: { t: any }) {
                     onPreview={openPreview}
                     onNewVersion={(f) => doUpload(cat, f, { documentId: d.id })}
                     busy={busy === cat + d.id}
-                    onDeleted={() => docs.refetch()}
+                    onDeleted={onDocDeleted}
                     supplements={all.filter((x: any) => x.parentId === d.id)}
                     comments={(comments.data ?? []).filter((c: any) => c.documentId === d.id)}
                     onComment={() => comments.refetch()}
                     onSupplement={(f) => doUpload(cat, f, { parentId: d.id })}
                     supplementBusy={busy === cat + d.id + ':sup'}
-                    renderChild={(x: any) => <DocRow key={x.id} d={x} t={t} canUpload={canUpload[cat] || t.can.supplement} onPreview={openPreview} onNewVersion={(f) => doUpload(cat, f, { documentId: x.id })} busy={busy === cat + x.id} onDeleted={() => docs.refetch()} child />}
+                    renderChild={(x: any) => <DocRow key={x.id} d={x} t={t} canUpload={canUpload[cat] || t.can.supplement} onPreview={openPreview} onNewVersion={(f) => doUpload(cat, f, { documentId: x.id })} busy={busy === cat + x.id} onDeleted={onDocDeleted} child />}
                   />
                 ))}
               </ul>
