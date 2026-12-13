@@ -28,8 +28,8 @@ services:
       DATABASE_URL: postgresql://${DB_USER:-tms}:${DB_PASSWORD}@db:5432/${DB_NAME:-tms}
       JWT_SECRET: ${JWT_SECRET:?Cần đặt JWT_SECRET trong .env}
       PORT: 3000
-      APP_URL: ${APP_URL:-http://localhost:8080}
-      CORS_ORIGIN: ${APP_URL:-http://localhost:8080}
+      APP_URL: ${APP_URL:-https://noibo.qbv.vov.link}
+      CORS_ORIGIN: ${APP_URL:-https://noibo.qbv.vov.link}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
