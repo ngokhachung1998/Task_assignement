@@ -1,16 +1,17 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { createReadStream } from 'fs';
 import { memoryStorage } from 'multer';
-import { IsEmail, IsOptional } from 'class-validator';
+import { IsEmail, IsOptional, IsString, Matches } from 'class-validator';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, Public, ReqMeta, RequestMeta, RequirePermission } from '../common/decorators';
 import { badRequest } from '../common/errors';
 import { P } from '../common/permissions';
 import { PrismaService } from '../prisma/prisma.service';
-import { DEFAULT_SETTINGS, SettingsService } from './settings.service';
+import { TELEGRAM_GROUP_TYPE_KEYS, TelegramService } from '../notifications/telegram.service';
+import { DEFAULT_SETTINGS, SECRET_FIELDS, SECRET_MASK, SettingsService } from './settings.service';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const FileType = require('file-type');
@@ -18,10 +19,13 @@ const FileType = require('file-type');
 class TestMailDto {
   @IsOptional() @IsEmail() to?: string;
 }
+class TestTelegramDto {
+  @IsOptional() @IsString() @Matches(/^-?\d{1,20}$/) chatId?: string;
+}
 
 @Controller('settings')
 export class SettingsController {
-  constructor(private settings: SettingsService, private audit: AuditService, private prisma: PrismaService) {}
+  constructor(private settings: SettingsService, private audit: AuditService, private prisma: PrismaService, private telegram: TelegramService) {}
 
   /** Thông tin đơn vị và giao diện cho màn hình đăng nhập (công khai) */
   @Public()
@@ -126,12 +130,56 @@ export class SettingsController {
       if (ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x)) || (await this.prisma.taskType.count({ where: { id: { in: ids } } })) !== ids.length) throw badRequest('Loại công việc không tồn tại');
       (patch as any).productionTaskTypeIds = ids;
     }
+    if (k === 'telegram') await this.checkTelegram(patch as any);
     const result = await this.settings.set(k, patch as any, u.id);
     const logged = { ...patch };
-    if ('password' in logged) logged.password = '***';
+    const masked = { ...result } as any;
+    for (const f of SECRET_FIELDS[k] ?? []) {
+      if (f in logged) logged[f] = '***';
+      if (masked[f]) masked[f] = SECRET_MASK;
+    }
     await this.audit.log({ actorId: u.id, action: 'settings.update', entityType: 'setting', entityId: key, after: logged, meta });
-    if (k === 'smtp') return { ...result, password: (result as any).password ? '********' : '' };
-    return result;
+    return masked;
+  }
+
+  /** Kiểm tra và chuẩn hóa cấu hình Telegram trước khi lưu; mã bot mới được xác minh qua getMe để lấy tên bot */
+  private async checkTelegram(p: { enabled?: boolean; botToken?: string; botUsername?: string; groups?: unknown[]; groupTypes?: unknown[] }) {
+    delete p.botUsername;
+    if (p.botToken !== undefined && p.botToken !== SECRET_MASK) {
+      p.botToken = p.botToken.trim();
+      if (!p.botToken) p.botUsername = '';
+      else {
+        try {
+          p.botUsername = await this.telegram.verifyToken(p.botToken);
+        } catch (e) {
+          throw badRequest(`Mã bot không dùng được: ${(e as Error).message}`, 'TELEGRAM_TOKEN');
+        }
+      }
+    }
+    if (p.enabled && !(p.botToken && p.botToken !== SECRET_MASK) && !(await this.settings.get('telegram')).botToken) throw badRequest('Nhập mã bot trước khi bật Telegram');
+    if (p.groups) {
+      const groups = p.groups.map((g: any) => ({ departmentId: String(g?.departmentId ?? ''), chatId: String(g?.chatId ?? '').trim() })).filter((g) => g.chatId);
+      if (groups.some((g) => !/^-?\d{1,20}$/.test(g.chatId))) throw badRequest('Mã nhóm Telegram chỉ gồm số (ví dụ -1001234567890)');
+      const ids = [...new Set(groups.map((g) => g.departmentId))];
+      if (ids.some((x) => !/^[0-9a-f-]{36}$/i.test(x)) || (await this.prisma.department.count({ where: { id: { in: ids } } })) !== ids.length) throw badRequest('Phòng ban không tồn tại');
+      p.groups = groups;
+    }
+    if (p.groupTypes) p.groupTypes = [...new Set(p.groupTypes.map(String))].filter((t) => TELEGRAM_GROUP_TYPE_KEYS.includes(t));
+  }
+
+  /** Gửi tin thử: tới một nhóm (chatId) hoặc tới Telegram của chính mình */
+  @RequirePermission(P.SETTINGS_MANAGE)
+  @Post('telegram/test')
+  @HttpCode(200)
+  async testTelegram(@Body() dto: TestTelegramDto, @CurrentUser() u: AuthUser) {
+    if (!(await this.settings.get('telegram')).enabled) throw badRequest('Telegram chưa được bật');
+    let chatId = dto.chatId;
+    if (!chatId) {
+      chatId = (await this.prisma.user.findUniqueOrThrow({ where: { id: u.id }, select: { telegramChatId: true } })).telegramChatId ?? undefined;
+      if (!chatId) throw badRequest('Bạn chưa liên kết Telegram. Nhập mã nhóm hoặc liên kết tài khoản của mình trước.');
+    }
+    if (!(await this.telegram.sendTest(chatId, u.fullName))) throw badRequest('Không gửi được. Kiểm tra bot đã được thêm vào nhóm và mã nhóm đúng.', 'TELEGRAM_ERROR');
+    return { ok: true };
   }
 
   @RequirePermission(P.SETTINGS_MANAGE)

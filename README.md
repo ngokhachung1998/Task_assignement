@@ -17,7 +17,7 @@
 - Loại công việc cấu hình được: trường thông tin riêng, tài liệu bắt buộc phải nộp trước khi gửi duyệt, quy trình phê duyệt, lịch nhắc hạn.
 - Tài liệu đính kèm có phiên bản, xem trước, kiểm tra định dạng thật của tệp, phân quyền tải xuống.
 - Báo cáo tiến độ 0 đến 100% có lịch sử, trao đổi và trả lời bình luận, ghi chú nội bộ chỉ người giao thấy.
-- Thông báo trong ứng dụng theo thời gian thực và qua email; nhắc trước hạn 1, 3, 5 ngày hoặc tùy chọn, nhắc quá hạn hằng ngày.
+- Thông báo trong ứng dụng theo thời gian thực, qua email và Telegram; nhắc trước hạn 1, 3, 5 ngày hoặc tùy chọn, nhắc quá hạn hằng ngày.
 - Dashboard theo vai trò, lịch công việc, sơ đồ tổ chức, khối lượng công việc, báo cáo lọc nhiều chiều và xuất Excel, PDF.
 - Ảnh đại diện: mỗi người tự đổi ảnh tại Tài khoản của tôi (người quản lý tài khoản đổi được cho nhân viên). Ảnh được cắt vuông 256px trên trình duyệt, lưu trong thư mục `storage/avatars` và hiện ở mọi nơi có tên người.
 - Đơn hàng theo khách hàng: danh mục khách hàng (tên, đại diện, địa chỉ, mã số thuế, email, mã viết tắt) trong Cấu hình hệ thống > Khách hàng; chọn khách hàng khi giao việc thì tự điền tên "Đơn hàng HTV 10/12/2026", loại công việc và người phụ trách. Danh sách công việc có cột, bộ lọc khách hàng và thanh lọc nhanh theo loại công việc kèm số lượng.
@@ -64,6 +64,15 @@ Khi mở trang qua HTTPS:
 - Máy chủ cần ra được Internet (tới dịch vụ đẩy của Google, Microsoft, Apple, Mozilla). Khóa gửi thông báo (VAPID) tự tạo lần đầu và lưu trong CSDL; muốn cố định thì đặt `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`.
 - Windows: nếu bấm thử mà không thấy, kiểm tra Settings > System > Notifications đã bật cho Chrome/Edge và tắt chế độ Focus/Do not disturb.
 - Nếu dùng nginx trên máy chủ (certbot) thay cho Caddy, khối `location /` chuyển tiếp tới cổng 8080 cần có `proxy_set_header Upgrade $http_upgrade; proxy_set_header Connection "upgrade";` để thông báo tức thời hoạt động.
+
+### Thông báo qua Telegram
+
+1. Trên Telegram, mở **@BotFather** (có dấu tích xanh), gửi `/newbot`, đặt tên hiển thị và tên bot kết thúc bằng `bot`. BotFather trả về mã bot dạng `123456789:AAE...`.
+2. Quản trị viên vào **Cấu hình hệ thống > Telegram**, dán mã bot, tích **Bật** và bấm **Lưu**. Hệ thống kiểm tra mã và hiện tên bot. Mã được mã hóa khi lưu trong CSDL, không cần đặt trong `.env`.
+3. Mỗi nhân viên vào **Thông báo > Tùy chọn nhận thông báo**, bấm **Liên kết Telegram** rồi bấm **Start** trong bot (đường dẫn dùng một lần, hết hạn sau 15 phút). Có thể bật/tắt Telegram theo từng loại thông báo; gõ `/stop` trong bot để ngừng nhận.
+4. Nhóm phòng ban (tùy chọn): thêm bot vào nhóm Telegram, gõ `/id` trong nhóm để lấy mã nhóm, dán vào phòng ban tương ứng ở Cấu hình > Telegram và chọn loại thông báo gửi vào nhóm.
+
+API tự nhận lệnh từ bot bằng long polling nên không cần mở cổng hay webhook; máy chủ chỉ cần ra được `api.telegram.org`. Mỗi bot chỉ chạy với một bản API (đặt `TELEGRAM_POLLING=false` ở các bản khác nếu chạy nhiều bản).
 
 ## Chạy trên máy phát triển
 
@@ -133,7 +142,7 @@ Khôi phục không được cung cấp trên giao diện web để tránh thao 
 - Mật khẩu băm bằng Argon2id. Access token 15 phút giữ trong bộ nhớ trình duyệt, refresh token xoay vòng trong cookie httpOnly, thu hồi được.
 - Ba lớp kiểm soát: xác thực, quyền theo vai trò, quyền trên từng công việc. Công việc ngoài phạm vi trả về "không tìm thấy" để không lộ thông tin.
 - Giới hạn tốc độ đăng nhập và gọi API, kiểm tra dữ liệu đầu vào, kiểm tra nội dung thật của tệp tải lên, khóa lạc quan chống ghi đè khi nhiều người cùng sửa.
-- Mật khẩu SMTP được mã hóa AES-256-GCM khi lưu.
+- Mật khẩu SMTP và mã bot Telegram được mã hóa AES-256-GCM khi lưu.
 
 ## Cấu trúc thư mục
 

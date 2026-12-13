@@ -16,6 +16,7 @@ class PrefItem {
   @IsString() type: string;
   @IsBoolean() inApp: boolean;
   @IsBoolean() email: boolean;
+  @IsOptional() @IsBoolean() telegram?: boolean;
 }
 class PushKeysDto {
   @IsString() @MaxLength(200) p256dh: string;
@@ -108,6 +109,7 @@ export class NotificationsController {
         label,
         inApp: map.get(type)?.inApp ?? true,
         email: map.get(type)?.email ?? EMAIL_DEFAULT_ON.includes(type as NotificationType),
+        telegram: map.get(type)?.telegram ?? true,
       }));
   }
 
@@ -117,8 +119,8 @@ export class NotificationsController {
       if (!(it.type in NOTIFICATION_TYPES)) continue;
       await this.prisma.notificationPreference.upsert({
         where: { userId_type: { userId: u.id, type: it.type } },
-        update: { inApp: it.inApp, email: it.email },
-        create: { userId: u.id, type: it.type, inApp: it.inApp, email: it.email },
+        update: { inApp: it.inApp, email: it.email, ...(it.telegram !== undefined ? { telegram: it.telegram } : {}) },
+        create: { userId: u.id, type: it.type, inApp: it.inApp, email: it.email, telegram: it.telegram ?? true },
       });
     }
     return this.prefs(u);
