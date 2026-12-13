@@ -11,7 +11,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { RemindersService } from '../notifications/reminders.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
-import { CreateTaskDto, TaskListQuery, UpdateTaskDto } from './dto';
+import { CreateTaskDto, TaskItemDto, TaskListQuery, UpdateTaskDto } from './dto';
 import { OPEN_STATUSES, TaskAccess, TaskAccessService } from './task-access.service';
 
 type Tx = Prisma.TransactionClient;
@@ -95,23 +95,38 @@ export class TasksService {
    * Kiểm tra hàng hóa khai báo: hàng chính phải đang dùng cho loại công việc, phụ kiện phải đi kèm hàng chính đã chọn.
    * Lưu bản chụp tên, model, đơn vị để danh mục đổi sau này không ảnh hưởng việc đã giao.
    */
-  async resolveItems(taskTypeId: string, items?: { productId: string; quantity: number }[]) {
+  async resolveItems(taskTypeId: string, items?: TaskItemDto[]) {
     if (!items?.length) return [];
     const ids = [...new Set(items.map((i) => i.productId))];
     if (ids.length !== items.length) throw badRequest('Hàng hóa bị trùng');
     const products = await this.prisma.product.findMany({ where: { id: { in: ids } }, include: { parent: true } });
     const byId = new Map(products.map((p) => [p.id, p]));
-    const mains = new Set(products.filter((p) => !p.parentId).map((p) => p.id));
-    const out: { productId: string; parentProductId: string | null; name: string; model: string | null; unit: string; quantity: number }[] = [];
+    type Out = { productId: string; parentProductId: string | null; name: string; model: string | null; unit: string; quantity: number; custom?: true };
+    const out: Out[] = [];
     for (const it of items) {
+      if (it.custom) {
+        // Hàng ngoài danh mục: chỉ lưu tên, đơn vị người giao nhập
+        const name = it.name?.trim();
+        if (!name) throw badRequest('Nhập tên hàng hóa thêm ngoài danh mục');
+        if (byId.has(it.productId)) throw badRequest('Mã hàng hóa thêm ngoài danh mục không hợp lệ');
+        out.push({ productId: it.productId, parentProductId: it.parentProductId ?? null, name, model: null, unit: it.unit?.trim() || 'Cái', quantity: it.quantity, custom: true });
+        continue;
+      }
       const p = byId.get(it.productId);
       if (!p || !p.isActive) throw badRequest('Hàng hóa không tồn tại hoặc đã ngừng sử dụng');
       if (!p.parentId && !p.taskTypeIds.includes(taskTypeId)) throw badRequest(`"${p.name}" không dùng cho loại công việc này`);
-      if (p.parentId && !mains.has(p.parentId)) throw badRequest(`Phụ kiện "${p.name}" phải đi kèm hàng chính "${p.parent?.name}"`);
       out.push({ productId: p.id, parentProductId: p.parentId, name: p.name, model: p.model, unit: p.unit, quantity: it.quantity });
     }
+    // Hàng chính theo thứ tự gửi lên (cả hàng ngoài danh mục)
+    const mains = out.filter((x) => !x.parentProductId).map((x) => x.productId);
+    for (const x of out) {
+      if (x.parentProductId && !mains.includes(x.parentProductId)) {
+        const parentName = byId.get(x.productId)?.parent?.name;
+        throw badRequest(`Phụ kiện "${x.name}" phải đi kèm hàng chính${parentName ? ` "${parentName}"` : ' đã chọn'}`);
+      }
+    }
     // Hàng chính trước, phụ kiện ngay sau hàng chính của nó
-    const rank = (x: (typeof out)[number]) => [...mains].indexOf(x.parentProductId ?? x.productId);
+    const rank = (x: Out) => mains.indexOf(x.parentProductId ?? x.productId);
     return out.sort((a, b) => rank(a) - rank(b) || Number(!!a.parentProductId) - Number(!!b.parentProductId));
   }
 

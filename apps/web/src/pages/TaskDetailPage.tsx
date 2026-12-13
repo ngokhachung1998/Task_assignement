@@ -105,7 +105,7 @@ function ContentTab({ t }: { t: any }) {
               {t.items.map((i: any) => (
                 <tr key={i.productId}>
                   <td className={clsx('px-3 py-2', i.parentProductId ? 'pl-8 text-lead' : 'font-medium text-ink')}>{i.parentProductId && <span className="text-muted">+ </span>}{i.name}</td>
-                  <td className="px-3 py-2 text-muted tabular">{i.model ?? ''}</td>
+                  <td className="px-3 py-2 text-muted tabular">{i.model ?? (i.custom ? <span className="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber">Ngoài danh mục</span> : '')}</td>
                   <td className="px-3 py-2 text-right tabular">{i.quantity} <span className="text-muted">{i.unit}</span></td>
                   <td className={clsx('px-3 py-2 text-right tabular', (i.doneQuantity ?? 0) >= i.quantity ? 'font-medium text-jade' : 'text-muted')}>
                     {(i.doneQuantity ?? 0) >= i.quantity ? <span className="inline-flex items-center gap-1"><CheckCircle2 className="size-4" /> Xong</span> : `${i.doneQuantity ?? 0}/${i.quantity}`}

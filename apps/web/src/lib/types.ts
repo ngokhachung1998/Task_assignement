@@ -89,4 +89,4 @@ export interface Product {
   isActive: boolean;
   accessories?: Product[];
 }
-export interface TaskItem { productId: string; parentProductId: string | null; name: string; model: string | null; unit: string; quantity: number }
+export interface TaskItem { productId: string; parentProductId: string | null; name: string; model: string | null; unit: string; quantity: number; custom?: boolean }
