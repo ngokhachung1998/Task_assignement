@@ -7,10 +7,10 @@ import { ErrorBox, Field, PageHeader, Spinner, UserPicker, useToast } from '../c
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fSize, orderTitle, toLocalInput } from '../lib/format';
+import { typeForCustomer } from '../lib/customerType';
 import type { Customer, Product, TaskItem, UserLite } from '../lib/types';
 import { useCustomers, useRefData } from './TaskListPage';
 
-const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim();
 
 type TargetKind = 'USER' | 'DEPARTMENT' | 'TEAM';
 const REMINDER_CHOICES = [1, 3, 5, 7];
@@ -244,7 +244,7 @@ export function TaskFormPage() {
   }, [existing.data]);
 
   /** Mẫu đơn hàng: chọn khách hàng thì tự điền tên, loại công việc, người phụ trách */
-  const applyCustomer = (id: string, list: Customer[] = customers) => {
+  const applyCustomer = (id: string, list: Customer[] = customers, keepType = true) => {
     setCustomerId(id);
     setRememberDefaults(false);
     if (editing) return;
@@ -255,8 +255,8 @@ export function TaskFormPage() {
     }
     const title = orderTitle(c.code);
     if (!f.title.trim() || f.title === autoTitle) { set('title', title); setAutoTitle(title); }
-    const typeId = c.defaultTaskTypeId ?? (ref.types.find((t: any) => plain(t.name).includes('san xuat')) ?? ref.types.find((t: any) => t.isProduction))?.id;
-    if (typeId && ref.types.some((t: any) => t.id === typeId)) set('taskTypeId', typeId);
+    const typeId = typeForCustomer(c, ref.types, f.taskTypeId, keepType);
+    if (typeId) set('taskTypeId', typeId);
     if (c.defaultOwnerId) {
       setKind('USER');
       setMode('SHARED');
@@ -267,7 +267,7 @@ export function TaskFormPage() {
   };
   useEffect(() => {
     const pre = sp.get('customerId');
-    if (!editing && pre && customers.length && ref.types.length && !customerId) applyCustomer(pre);
+    if (!editing && pre && customers.length && ref.types.length && !customerId) applyCustomer(pre, customers, false);
   }, [customers.length, ref.types.length]); // eslint-disable-line
   const customer = customers.find((c) => c.id === customerId);
   const ownerNow = kind === 'USER' ? (mode === 'SHARED' ? ownerId || assignees[0] : '') : '';
