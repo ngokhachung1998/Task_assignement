@@ -150,6 +150,11 @@ model User {
   lastSeenAt       DateTime?        @map("last_seen_at") @db.Timestamptz
   mustChangePassword Boolean        @default(false) @map("must_change_password")
   avatarVersion    Int?             @map("avatar_version")
+  /// Telegram: chat riêng với bot đã liên kết; mã liên kết (băm SHA-256) dùng một lần
+  telegramChatId      String?       @unique @map("telegram_chat_id")
+  telegramLinkedAt    DateTime?     @map("telegram_linked_at") @db.Timestamptz
+  telegramLinkCode    String?       @unique @map("telegram_link_code")
+  telegramLinkExpires DateTime?     @map("telegram_link_expires") @db.Timestamptz
   createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -738,6 +743,7 @@ model NotificationPreference {
   type   String
   inApp  Boolean @default(true) @map("in_app")
   email  Boolean @default(false)
+  telegram Boolean @default(true)
 
   @@id([userId, type])
   @@map("notification_preferences")

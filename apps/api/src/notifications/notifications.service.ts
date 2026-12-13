@@ -5,6 +5,7 @@ import { SettingsService } from '../settings/settings.service';
 import { EMAIL_DEFAULT_ON, NotificationType } from './notification-types';
 import { NotificationsGateway } from './notifications.gateway';
 import { PushService } from './push.service';
+import { TelegramService } from './telegram.service';
 
 export interface NotifyInput {
   type: NotificationType;
@@ -18,9 +19,9 @@ export interface NotifyInput {
 @Injectable()
 export class NotificationsService {
   private logger = new Logger('Notifications');
-  constructor(private prisma: PrismaService, private gateway: NotificationsGateway, private settings: SettingsService, private push: PushService) {}
+  constructor(private prisma: PrismaService, private gateway: NotificationsGateway, private settings: SettingsService, private push: PushService, private telegram: TelegramService) {}
 
-  /** Lưu thông báo vào database trước, sau đó đẩy realtime và gửi email (nếu được bật). */
+  /** Lưu thông báo vào database trước, sau đó đẩy realtime, gửi Telegram và email (nếu được bật). */
   async notify(recipientIds: string[], n: NotifyInput, opts: { excludeActor?: boolean } = { excludeActor: true }) {
     let ids = [...new Set(recipientIds.filter(Boolean))];
     if (opts.excludeActor !== false && n.actorId) ids = ids.filter((id) => id !== n.actorId);
@@ -49,6 +50,8 @@ export class NotificationsService {
       for (const id of inAppIds) this.gateway.emitToUser(id, 'notification', { type: n.type, title: n.title, taskId: n.taskId, unread: countMap.get(id) ?? 0 });
       this.push.send(inAppIds, { title: n.title, body: n.body ?? undefined, url: n.taskId ? `/tasks/${n.taskId}` : '/notifications', tag: n.taskId ? `task-${n.taskId}` : undefined });
     }
+    // Telegram: người đã liên kết (trừ khi tắt loại này) và nhóm Telegram của phòng ban người nhận
+    this.telegram.send(ids.filter((id) => prefMap.get(id)?.telegram !== false), ids, n);
     // Email: chạy nền, không làm hỏng thao tác chính nếu lỗi
     void this.sendEmails(ids, n, prefMap).catch((e) => this.logger.warn(`Email thông báo lỗi: ${e.message}`));
   }

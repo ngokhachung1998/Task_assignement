@@ -12,6 +12,7 @@ import { seedBase, seedDemo } from '../prisma/seed';
 import { createApp } from '../src/main';
 import { SchedulerService } from '../src/tasks/scheduler.service';
 import { PushService } from '../src/notifications/push.service';
+import { TelegramService } from '../src/notifications/telegram.service';
 
 jest.setTimeout(120000);
 
@@ -662,6 +663,90 @@ describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
     push.sender = async () => { throw Object.assign(new Error('gone'), { statusCode: 410 }); };
     await as('nv.linh').post('/notifications/push/test');
     expect(await prisma.pushSubscription.count({ where: { endpoint: sub.endpoint } })).toBe(0);
+  });
+
+  it('Telegram: quản trị viên cấu hình bot, nhân viên liên kết bằng /start và nhận thông báo, nhóm phòng ban nhận việc mới', async () => {
+    const tg = app.get(TelegramService);
+    const calls: { token: string; method: string; body: any }[] = [];
+    const TOKEN = '123456789:AAEabcdefghijklmnopqrstuvwxyz0123456';
+    tg.transport = async (token, method, body) => {
+      calls.push({ token, method, body });
+      if (token !== TOKEN) throw Object.assign(new Error('Unauthorized'), { code: 401 });
+      if (method === 'getMe') return { id: 1, username: 'congty_tms_bot' };
+      if (method === 'sendMessage' && body.chat_id === '999') throw Object.assign(new Error('Forbidden: bot was blocked by the user'), { code: 403 });
+      return { message_id: 1 };
+    };
+    const sentTo = (chatId: string) => calls.filter((c) => c.method === 'sendMessage' && c.body.chat_id === chatId);
+    // chưa bật: nhân viên không lấy được đường dẫn
+    expect((await as('nv.lan').get('/me/telegram')).body).toMatchObject({ enabled: false, linked: false });
+    expect((await as('nv.lan').post('/me/telegram/link')).status).toBe(400);
+    // chỉ quản trị viên cấu hình; mã sai bị từ chối; bật khi chưa có mã bị từ chối
+    expect((await as('nv.lan').put('/settings/telegram', { enabled: true, botToken: TOKEN })).status).toBe(403);
+    expect((await as('admin').put('/settings/telegram', { enabled: true })).status).toBe(400);
+    expect((await as('admin').put('/settings/telegram', { enabled: true, botToken: '123456789:BBBabcdefghijklmnopqrstuvwxyz0123456' })).body.code).toBe('TELEGRAM_TOKEN');
+    const saved = await as('admin').put('/settings/telegram', { enabled: true, botToken: TOKEN, botUsername: 'gia-mao', groups: [{ departmentId: ids.KT, chatId: '-100200300' }], groupTypes: ['TASK_ASSIGNED', 'KHONG_CO'] });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ enabled: true, botToken: '********', botUsername: 'congty_tms_bot', groupTypes: ['TASK_ASSIGNED'] });
+    // mã bot được mã hóa khi lưu, không lộ qua API
+    const row = await prisma.systemSetting.findUniqueOrThrow({ where: { key: 'telegram' } });
+    expect(JSON.stringify(row.value)).not.toContain('AAEabcdef');
+    expect((await as('admin').get('/settings')).body.telegram.botToken).toBe('********');
+    expect((await as('admin').put('/settings/telegram', { botToken: '********', groups: [{ departmentId: ids.KT, chatId: 'abc' }] })).status).toBe(400);
+    // lưu lại với mã che giữ nguyên mã cũ
+    expect((await as('admin').put('/settings/telegram', { botToken: '********', groups: [{ departmentId: ids.KT, chatId: '-100200300' }] })).body.botUsername).toBe('congty_tms_bot');
+
+    // nhân viên lấy đường dẫn liên kết rồi bấm Start trên Telegram
+    const link = await as('nv.lan').post('/me/telegram/link');
+    expect(link.status).toBe(200);
+    const code = link.body.url.match(/^https:\/\/t\.me\/congty_tms_bot\?start=([A-Za-z0-9_-]{20,64})$/)?.[1];
+    expect(code).toBeTruthy();
+    // mã sai hoặc trong nhóm thì không liên kết
+    await tg.handleUpdate({ update_id: 1, message: { text: '/start saima', chat: { id: 555, type: 'private' } } });
+    await tg.handleUpdate({ update_id: 2, message: { text: `/start ${code}`, chat: { id: -100200300, type: 'supergroup', title: 'Phòng KT' } } });
+    expect((await as('nv.lan').get('/me/telegram')).body.linked).toBe(false);
+    expect(sentTo('555')[0].body.text).toContain('không hợp lệ');
+    await tg.handleUpdate({ update_id: 3, message: { text: `/start ${code}`, chat: { id: 555, type: 'private' } } });
+    expect((await as('nv.lan').get('/me/telegram')).body).toMatchObject({ enabled: true, linked: true, botUsername: 'congty_tms_bot' });
+    expect(sentTo('555').at(-1)!.body.text).toContain('Đã liên kết');
+    // mã chỉ dùng một lần
+    await tg.handleUpdate({ update_id: 4, message: { text: `/start ${code}`, chat: { id: 777, type: 'private' } } });
+    expect(await prisma.user.count({ where: { telegramChatId: '777' } })).toBe(0);
+    // /id trong nhóm trả về mã nhóm
+    await tg.handleUpdate({ update_id: 5, message: { text: '/id@congty_tms_bot', chat: { id: -100200300, type: 'supergroup', title: 'Phòng KT' } } });
+    expect(sentTo('-100200300').at(-1)!.body.text).toContain('<code>-100200300</code>');
+
+    // giao việc cho Lan (phòng KT) -> Lan nhận qua Telegram, nhóm phòng KT nhận kèm tên người nhận
+    calls.length = 0;
+    await as('tp.ketoan').post('/tasks', baseTask({ title: 'Việc <gửi> qua Telegram', targets: [{ type: 'USER', id: ids['nv.lan'] }] }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sentTo('555')[0].body).toMatchObject({ parse_mode: 'HTML' });
+    expect(sentTo('555')[0].body.text).toContain('&lt;gửi&gt;');
+    expect(sentTo('-100200300')[0].body.text).toContain('Người nhận: Đỗ Thị Lan');
+    // tắt loại "Có công việc mới" qua Telegram -> không nhận riêng nữa (nhóm vẫn nhận)
+    const prefs = (await as('nv.lan').get('/notifications/preferences')).body;
+    expect(prefs.find((p: any) => p.type === 'TASK_ASSIGNED').telegram).toBe(true);
+    await as('nv.lan').put('/notifications/preferences', { items: [{ type: 'TASK_ASSIGNED', inApp: true, email: false, telegram: false }] });
+    calls.length = 0;
+    await as('tp.ketoan').post('/tasks', baseTask({ title: 'Việc thứ hai', targets: [{ type: 'USER', id: ids['nv.lan'] }] }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sentTo('555')).toHaveLength(0);
+    expect(sentTo('-100200300')).toHaveLength(1);
+    await as('nv.lan').put('/notifications/preferences', { items: [{ type: 'TASK_ASSIGNED', inApp: true, email: false, telegram: true }] });
+
+    // gửi thử, hủy liên kết bằng /stop
+    expect((await as('nv.lan').post('/me/telegram/test')).body.ok).toBe(true);
+    expect((await as('admin').post('/settings/telegram/test', { chatId: '-100200300' })).body.ok).toBe(true);
+    await tg.handleUpdate({ update_id: 6, message: { text: '/stop', chat: { id: 555, type: 'private' } } });
+    expect((await as('nv.lan').get('/me/telegram')).body.linked).toBe(false);
+
+    // người dùng chặn bot (403) -> tự bỏ liên kết
+    await prisma.user.update({ where: { id: ids['nv.lan'] }, data: { telegramChatId: '999' } });
+    await tg.sendNow([ids['nv.lan']], [], { type: 'TASK_COMMENT', title: 'Bình luận' });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: ids['nv.lan'] } })).telegramChatId).toBeNull();
+    // hủy liên kết từ hệ thống
+    await prisma.user.update({ where: { id: ids['nv.lan'] }, data: { telegramChatId: '555' } });
+    expect((await as('nv.lan').del('/me/telegram')).body.linked).toBe(false);
+    await as('admin').put('/settings/telegram', { enabled: false });
   });
 });
 

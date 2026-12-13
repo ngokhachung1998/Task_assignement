@@ -8,7 +8,8 @@ import { fDateTime, fRelative } from '../lib/format';
 import { disablePush, enablePush, pushState, type PushState } from '../lib/pwa';
 
 interface Notif { id: string; type: string; title: string; body: string | null; taskId: string | null; readAt: string | null; createdAt: string; task?: { code: string; title: string } | null }
-interface Pref { type: string; label: string; inApp: boolean; email: boolean }
+interface Pref { type: string; label: string; inApp: boolean; email: boolean; telegram: boolean }
+interface TgStatus { enabled: boolean; botUsername: string; linked: boolean; linkedAt: string | null }
 
 export function NotificationsPage() {
   const [tab, setTab] = useState<'all' | 'unread' | 'prefs'>('all');
@@ -56,6 +57,7 @@ export function NotificationsPage() {
         {tab === 'prefs' ? (
           <div className="space-y-4">
             <DevicePush />
+            <TelegramLink />
             <Preferences />
           </div>
         ) : q.isLoading ? (
@@ -93,15 +95,17 @@ export function NotificationsPage() {
 function Preferences() {
   const toast = useToast();
   const q = useQuery({ queryKey: ['notif-prefs'], queryFn: () => api.get<Pref[]>('/notifications/preferences') });
+  const tg = useQuery({ queryKey: ['me-telegram'], queryFn: () => api.get<TgStatus>('/me/telegram') });
+  const showTg = !!tg.data?.enabled;
   const [rows, setRows] = useState<Pref[]>([]);
   useEffect(() => q.data && setRows(q.data), [q.data]);
   const save = useMutation({
-    mutationFn: () => api.put('/notifications/preferences', { items: rows.map(({ type, inApp, email }) => ({ type, inApp, email })) }),
+    mutationFn: () => api.put('/notifications/preferences', { items: rows.map(({ type, inApp, email, telegram }) => ({ type, inApp, email, telegram })) }),
     onSuccess: () => toast('Đã lưu tùy chọn thông báo'),
     onError: (e) => toast((e as Error).message, 'err'),
   });
   if (q.isLoading) return <Spinner />;
-  const set = (type: string, k: 'inApp' | 'email', v: boolean) => setRows((r) => r.map((x) => (x.type === type ? { ...x, [k]: v } : x)));
+  const set = (type: string, k: 'inApp' | 'email' | 'telegram', v: boolean) => setRows((r) => r.map((x) => (x.type === type ? { ...x, [k]: v } : x)));
   return (
     <div className="card overflow-x-auto">
       <table className="w-full">
@@ -110,6 +114,7 @@ function Preferences() {
             <th className="th">Sự kiện</th>
             <th className="th text-center w-28">Trên hệ thống</th>
             <th className="th text-center w-28">Qua email</th>
+            {showTg && <th className="th text-center w-28">Telegram</th>}
           </tr>
         </thead>
         <tbody>
@@ -122,6 +127,11 @@ function Preferences() {
               <td className="td text-center">
                 <input type="checkbox" className="size-5 accent-ink" checked={r.email} onChange={(e) => set(r.type, 'email', e.target.checked)} aria-label={`${r.label} qua email`} />
               </td>
+              {showTg && (
+                <td className="td text-center">
+                  <input type="checkbox" className="size-5 accent-ink" checked={r.telegram} onChange={(e) => set(r.type, 'telegram', e.target.checked)} aria-label={`${r.label} qua Telegram`} />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -131,6 +141,75 @@ function Preferences() {
         <button className="btn-primary" disabled={save.isPending} onClick={() => save.mutate()}>Lưu tùy chọn</button>
       </div>
     </div>
+  );
+}
+
+/** Liên kết tài khoản với bot Telegram để nhận thông báo */
+function TelegramLink() {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['me-telegram'], queryFn: () => api.get<TgStatus>('/me/telegram') });
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
+  // Sau khi mở bot, kiểm tra định kỳ đến khi liên kết xong
+  const linked = !!q.data?.linked;
+  useEffect(() => {
+    if (!waiting) return;
+    if (linked) {
+      setWaiting(false);
+      toast('Đã liên kết Telegram');
+      return;
+    }
+    const t = setInterval(() => qc.invalidateQueries({ queryKey: ['me-telegram'] }), 3000);
+    const stop = setTimeout(() => setWaiting(false), 15 * 60_000);
+    return () => {
+      clearInterval(t);
+      clearTimeout(stop);
+    };
+  }, [waiting, linked, qc, toast]);
+  if (!q.data?.enabled) return null;
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+      qc.invalidateQueries({ queryKey: ['me-telegram'] });
+    }
+  };
+  const link = () => run(async () => {
+    // Mở cửa sổ trước để trình duyệt không chặn, sau đó gán đường dẫn
+    const w = window.open('', '_blank');
+    const r = await api.post<{ url: string }>('/me/telegram/link').catch((e) => {
+      w?.close();
+      throw e;
+    });
+    if (w) w.location.href = r.url;
+    else window.location.href = r.url;
+    setWaiting(true);
+  });
+  return (
+    <section className="card p-4">
+      <h2 className="font-semibold text-ink">Nhận thông báo qua Telegram</h2>
+      <p className={clsx('mt-1 text-sm', q.data.linked ? 'text-jade' : 'text-muted')}>
+        {q.data.linked
+          ? `Đã liên kết với bot @${q.data.botUsername}. Thông báo công việc được gửi tới Telegram của bạn.`
+          : waiting
+            ? 'Trong Telegram, bấm Start (Bắt đầu) để hoàn tất. Trang này tự cập nhật khi liên kết xong.'
+            : `Bấm Liên kết Telegram, ứng dụng Telegram sẽ mở bot @${q.data.botUsername}, sau đó bấm Start.`}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {!q.data.linked && <button className="btn-primary" disabled={busy} onClick={link}>{waiting ? 'Mở lại Telegram' : 'Liên kết Telegram'}</button>}
+        {q.data.linked && (
+          <>
+            <button className="btn-secondary" disabled={busy} onClick={() => run(async () => { await api.post('/me/telegram/test'); toast('Đã gửi tin thử, hãy kiểm tra Telegram'); })}>Gửi tin thử</button>
+            <button className="btn-ghost" disabled={busy} onClick={() => run(() => api.del('/me/telegram'))}>Hủy liên kết</button>
+          </>
+        )}
+      </div>
+    </section>
   );
 }
 

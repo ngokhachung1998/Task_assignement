@@ -15,6 +15,11 @@ export interface SettingsShape {
   smtp: { enabled: boolean; host: string; port: number; secure: boolean; user: string; password: string; fromName: string; fromEmail: string };
   /** Đơn hàng: phòng nhận đơn để xuất hóa đơn ('' = tự tìm phòng có tên "Kế toán"); tự chuyển khi công việc được duyệt hoàn thành */
   orders: { accountingDepartmentId: string; autoHandoverOnComplete: boolean; productionTaskTypeIds: string[] };
+  /**
+   * Thông báo qua Telegram: mã bot (mã hóa khi lưu), tên bot lấy tự động khi lưu mã;
+   * groups: nhóm Telegram của từng phòng ban; groupTypes: loại thông báo gửi vào nhóm phòng ban
+   */
+  telegram: { enabled: boolean; botToken: string; botUsername: string; groups: { departmentId: string; chatId: string }[]; groupTypes: string[] };
 }
 
 export const DEFAULT_SETTINGS: SettingsShape = {
@@ -36,10 +41,13 @@ export const DEFAULT_SETTINGS: SettingsShape = {
   security: { maxFailedLogins: 5, lockMinutes: 15, sessionHours: 12, rememberDays: 30 },
   smtp: { enabled: false, host: '', port: 587, secure: false, user: '', password: '', fromName: 'Hệ thống giao việc', fromEmail: '' },
   orders: { accountingDepartmentId: '', autoHandoverOnComplete: false, productionTaskTypeIds: [] },
+  telegram: { enabled: false, botToken: '', botUsername: '', groups: [], groupTypes: ['TASK_ASSIGNED', 'ORDER_HANDOVER'] },
 };
 
 type Key = keyof SettingsShape;
-const SECRET_MASK = '********';
+export const SECRET_MASK = '********';
+/** Trường bí mật: mã hóa khi lưu, che khi trả về giao diện */
+export const SECRET_FIELDS: Partial<Record<Key, string[]>> = { smtp: ['password'], telegram: ['botToken'] };
 
 @Injectable()
 export class SettingsService {
@@ -73,7 +81,7 @@ export class SettingsService {
     if (this.cache.has(key)) return this.cache.get(key) as SettingsShape[K];
     const row = await this.prisma.systemSetting.findUnique({ where: { key } });
     const value = { ...DEFAULT_SETTINGS[key], ...((row?.value as object) ?? {}) } as SettingsShape[K];
-    if (key === 'smtp') (value as SettingsShape['smtp']).password = this.decrypt((value as SettingsShape['smtp']).password);
+    for (const f of SECRET_FIELDS[key] ?? []) (value as any)[f] = this.decrypt((value as any)[f]);
     this.cache.set(key, value);
     return value;
   }
@@ -83,7 +91,7 @@ export class SettingsService {
     const out: Record<string, unknown> = {};
     for (const k of Object.keys(DEFAULT_SETTINGS) as Key[]) {
       const v = { ...(await this.get(k)) } as any;
-      if (k === 'smtp' && v.password) v.password = SECRET_MASK;
+      for (const f of SECRET_FIELDS[k] ?? []) if (v[f]) v[f] = SECRET_MASK;
       out[k] = v;
     }
     return out;
@@ -140,11 +148,11 @@ export class SettingsService {
   async set<K extends Key>(key: K, patch: Partial<SettingsShape[K]>, userId: string) {
     const current = await this.get(key);
     const next = { ...current, ...patch } as any;
-    if (key === 'smtp') {
-      if (patch && (patch as any).password === SECRET_MASK) next.password = (current as any).password;
-    }
     const stored = { ...next };
-    if (key === 'smtp') stored.password = this.encrypt(next.password);
+    for (const f of SECRET_FIELDS[key] ?? []) {
+      if ((patch as any)?.[f] === SECRET_MASK) next[f] = (current as any)[f];
+      stored[f] = this.encrypt(next[f]);
+    }
     await this.prisma.systemSetting.upsert({
       where: { key },
       update: { value: stored as Prisma.InputJsonValue, updatedBy: userId },

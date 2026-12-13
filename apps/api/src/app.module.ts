@@ -24,6 +24,7 @@ import { ChatController } from './chat/chat.controller';
 import { ChatService } from './chat/chat.service';
 import { NotificationsService } from './notifications/notifications.service';
 import { PushService } from './notifications/push.service';
+import { TelegramService } from './notifications/telegram.service';
 import { RemindersService } from './notifications/reminders.service';
 import { OrgController } from './org/org.controller';
 import { CustomersController } from './orders/customers.controller';
@@ -58,7 +59,7 @@ import { UsersController } from './users/users.controller';
     TasksController, CustomersController, ProductsController, FilesController, NotificationsController, PresenceController, AvatarController, ChatController, DashboardController, ReportsController, AuditController, BackupController,
   ],
   providers: [
-    UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, PushService, RemindersService,
+    UserLoader, ChatService, AuthService, SettingsService, NotificationsGateway, NotificationsService, PushService, TelegramService, RemindersService,
     TaskAccessService, TasksService, OrdersService, WorkflowService, SchedulerService, FilesService, DashboardService, ReportsService, BackupService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },

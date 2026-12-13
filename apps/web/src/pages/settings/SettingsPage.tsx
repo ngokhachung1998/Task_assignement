@@ -13,7 +13,7 @@ import { PrioritiesTab, TaskTypesTab, WorkflowsTab } from './TaskConfigTabs';
 import { ProductsTab } from './ProductsTab';
 import { CustomersPage } from '../CustomersPage';
 
-type Tab = 'general' | 'roles' | 'customers' | 'products' | 'types' | 'workflows' | 'priorities' | 'smtp' | 'reset' | 'audit' | 'backup';
+type Tab = 'general' | 'roles' | 'customers' | 'products' | 'types' | 'workflows' | 'priorities' | 'smtp' | 'telegram' | 'reset' | 'audit' | 'backup';
 
 export function SettingsPage() {
   const { can } = useAuth();
@@ -27,6 +27,7 @@ export function SettingsPage() {
     { key: 'workflows' as const, label: 'Quy trình phê duyệt', show: can(PERM.TASKTYPE_MANAGE) },
     { key: 'priorities' as const, label: 'Ưu tiên và trạng thái', show: can(PERM.TASKTYPE_MANAGE) },
     { key: 'smtp' as const, label: 'Email (SMTP)', show: can(PERM.SETTINGS_MANAGE) },
+    { key: 'telegram' as const, label: 'Telegram', show: can(PERM.SETTINGS_MANAGE) },
     { key: 'reset' as const, label: 'Yêu cầu cấp lại mật khẩu', show: can(PERM.USER_MANAGE) },
     { key: 'audit' as const, label: 'Nhật ký hệ thống', show: can(PERM.AUDIT_VIEW_ALL) },
     { key: 'backup' as const, label: 'Sao lưu dữ liệu', show: can(PERM.BACKUP_MANAGE) },
@@ -45,6 +46,7 @@ export function SettingsPage() {
       {tab === 'workflows' && <WorkflowsTab />}
       {tab === 'priorities' && <PrioritiesTab />}
       {tab === 'smtp' && <SmtpTab />}
+      {tab === 'telegram' && <TelegramTab />}
       {tab === 'reset' && <ResetRequestsTab />}
       {tab === 'audit' && <AuditTab />}
       {tab === 'backup' && <BackupTab />}
@@ -263,6 +265,102 @@ function SmtpTab() {
           </button>
         </div>
       </section>
+    </div>
+  );
+}
+
+// ================= Telegram =================
+const TG_GROUP_TYPES: [string, string][] = [
+  ['TASK_ASSIGNED', 'Có công việc mới'],
+  ['TASK_SUBMITTED', 'Gửi phê duyệt'],
+  ['TASK_APPROVED', 'Được phê duyệt'],
+  ['TASK_REJECTED', 'Bị từ chối'],
+  ['TASK_DUE_SOON', 'Sắp đến hạn'],
+  ['TASK_OVERDUE', 'Quá hạn'],
+  ['ORDER_HANDOVER', 'Đơn hàng chờ xuất hóa đơn'],
+  ['ORDER_INVOICED', 'Đơn hàng đã xuất hóa đơn'],
+];
+
+function TelegramTab() {
+  const q = useSettings();
+  const toast = useToast();
+  const departments = useQuery({ queryKey: ['departments'], queryFn: () => api.get('/departments'), staleTime: 300000 });
+  const [busy, setBusy] = useState('');
+  if (q.isLoading) return <Spinner />;
+  const tg = q.data.telegram;
+  const test = async (chatId?: string) => {
+    setBusy(chatId ?? 'me');
+    await api.post('/settings/telegram/test', chatId ? { chatId } : {}).then(() => toast('Đã gửi tin thử qua Telegram'), (e) => toast(e.message, 'err'));
+    setBusy('');
+  };
+  return (
+    <div className="grid max-w-4xl gap-4">
+      <section className="card p-5 text-sm">
+        <h2 className="font-semibold text-ink">Cách tạo bot Telegram</h2>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-muted">
+          <li>Trên Telegram, tìm <b>@BotFather</b> (có dấu tích xanh), bấm Start rồi gửi lệnh <code>/newbot</code>.</li>
+          <li>Đặt tên hiển thị (ví dụ "Thông báo Quảng Bá Việt") và tên đăng nhập kết thúc bằng <code>bot</code> (ví dụ <code>quangbaviet_tms_bot</code>).</li>
+          <li>BotFather gửi lại mã dạng <code>123456789:AAE...</code>. Dán mã đó vào ô bên dưới, tích Bật rồi bấm Lưu. Không chia sẻ mã này cho ai khác.</li>
+          <li>Nhân viên vào <b>Thông báo &gt; Tùy chọn nhận thông báo</b>, bấm <b>Liên kết Telegram</b> và bấm Start trong bot.</li>
+          <li>Nhóm phòng ban (tùy chọn): thêm bot vào nhóm Telegram, gõ <code>/id</code> trong nhóm để lấy mã nhóm, rồi dán vào phòng ban tương ứng bên dưới.</li>
+        </ol>
+      </section>
+      <SettingsSection k="telegram" title="Bot Telegram" desc="Máy chủ tự nhận lệnh từ bot, không cần mở thêm cổng. Mã bot được mã hóa khi lưu." initial={tg}
+        transform={(v: any) => ({ enabled: v.enabled, botToken: v.botToken, groups: v.groups, groupTypes: v.groupTypes })}>
+        {(v: any, set) => (
+          <>
+            <label className="sm:col-span-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-ink" checked={v.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Bật gửi thông báo qua Telegram</label>
+            <Field label="Mã bot (token)" hint="Để nguyên ******** nếu không đổi">
+              <input className="input" type="password" autoComplete="new-password" placeholder="123456789:AAE..." value={v.botToken} onChange={(e) => set({ botToken: e.target.value })} />
+            </Field>
+            <Field label="Bot">
+              <div className="input bg-ink-50/60 text-muted">{v.botUsername ? `@${v.botUsername}` : 'Lưu mã bot để kiểm tra'}</div>
+            </Field>
+            <div className="sm:col-span-2">
+              <p className="label">Nhóm Telegram của phòng ban</p>
+              <div className="grid gap-2">
+                {(departments.data ?? []).map((d: any) => {
+                  const g = v.groups.find((x: any) => x.departmentId === d.id);
+                  return (
+                    <div key={d.id} className="flex flex-wrap items-center gap-2">
+                      <span className="w-48 text-sm">{d.name}</span>
+                      <input
+                        className="input max-w-xs"
+                        placeholder="Mã nhóm, ví dụ -1001234567890"
+                        aria-label={`Mã nhóm Telegram của ${d.name}`}
+                        value={g?.chatId ?? ''}
+                        onChange={(e) => set({ groups: [...v.groups.filter((x: any) => x.departmentId !== d.id), ...(e.target.value ? [{ departmentId: d.id, chatId: e.target.value.trim() }] : [])] })}
+                      />
+                      {g?.chatId && tg.groups.some((x: any) => x.chatId === g.chatId) && (
+                        <button className="btn-ghost" disabled={!!busy || !tg.enabled} onClick={() => test(g.chatId)}><Send className="size-4" /> Gửi thử</button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="sm:col-span-2">
+              <p className="label">Gửi vào nhóm phòng ban khi</p>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {TG_GROUP_TYPES.map(([k, label]) => (
+                  <label key={k} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" className="size-4 accent-ink" checked={v.groupTypes.includes(k)} onChange={(e) => set({ groupTypes: e.target.checked ? [...v.groupTypes, k] : v.groupTypes.filter((x: string) => x !== k) })} />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-xs text-muted">Tin vào nhóm của phòng ban có người nhận, kèm tên người nhận.</p>
+            </div>
+          </>
+        )}
+      </SettingsSection>
+      {tg.enabled && (
+        <section className="card p-5">
+          <h2 className="font-semibold text-ink">Gửi thử tới Telegram của bạn</h2>
+          <p className="text-sm text-muted">Liên kết tài khoản của bạn ở trang Thông báo trước.</p>
+          <button className="btn-secondary mt-3" disabled={!!busy} onClick={() => test()}><Send className="size-4" /> {busy === 'me' ? 'Đang gửi…' : 'Gửi thử'}</button>
+        </section>
+      )}
     </div>
   );
 }
