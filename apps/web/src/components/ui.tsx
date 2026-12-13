@@ -202,17 +202,31 @@ export function Pagination({ page, totalPages, total, onChange }: { page: number
 export function Modal({ open, onClose, title, children, footer, wide, xl }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; xl?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  // onClose thường là hàm viết trực tiếp (đổi mỗi lần render): giữ trong ref để hiệu ứng chỉ chạy khi mở/đóng,
+  // tránh việc gõ phím làm hộp thoại tự đặt lại tiêu điểm sang nút Đóng.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   useEffect(() => {
     if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCloseRef.current();
     document.addEventListener('keydown', onKey);
-    setTimeout(() => ref.current?.querySelector<HTMLElement>('input,textarea,select,button')?.focus(), 30);
+    const t = setTimeout(() => {
+      const box = ref.current;
+      if (!box || box.contains(document.activeElement)) return;
+      // Ưu tiên ô nhập đầu tiên trong nội dung, không phải nút Đóng ở tiêu đề
+      const first =
+        box.querySelector<HTMLElement>('[autofocus]') ??
+        box.querySelector<HTMLElement>('input:not([type=hidden]):not([disabled]),textarea:not([disabled]),select:not([disabled])') ??
+        box.querySelector<HTMLElement>('button');
+      first?.focus();
+    }, 30);
     return () => {
+      clearTimeout(t);
       document.removeEventListener('keydown', onKey);
       prev?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-lead/40 p-0 backdrop-blur-[2px] sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
