@@ -86,6 +86,8 @@ export class TaskAccessService {
     const open = OPEN_STATUSES.includes(s);
     const worker = isOwner || isCollaborator;
     const controller = isAssigner || editAny || (manages && user.permissions.has(P.TASK_ASSIGN_SCOPE));
+    // Đơn hàng đã chuyển kế toán: thành viên phòng kế toán được đẩy tài liệu thực hiện (hóa đơn, chứng từ...)
+    const accountingWork = isAccountant && atAccounting && s !== 'CANCELLED';
 
     const can: TaskCan = {
       view,
@@ -108,9 +110,9 @@ export class TaskAccessService {
       comment: view,
       seeInternalNote: view && (isAssigner || editAny || viewAll || isApproverAny || manages),
       uploadAssignment: view && open && (isAssigner || editAny),
-      uploadExecution: view && (s === 'IN_PROGRESS' || s === 'TODO') && worker,
+      uploadExecution: view && (((s === 'IN_PROGRESS' || s === 'TODO') && worker) || accountingWork),
       uploadAcceptance: view && ((s === 'IN_PROGRESS' && worker) || isApprover),
-      supplement: view && open && (isAssigner || editAny || worker),
+      supplement: view && ((open && (isAssigner || editAny || worker)) || accountingWork),
       handoverProduction: view && task.orderStage === 'PRODUCTION' && s !== 'CANCELLED' && (worker || controller),
       invoice: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && (isAccountant || editAny),
       undoInvoice: view && task.orderStage === 'INVOICED' && (isAccountant || editAny),
