@@ -2,8 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { format, isToday, isYesterday } from 'date-fns';
 import { ArrowLeft, Paperclip, LogOut, MessageCirclePlus, Pencil, Search, SendHorizontal, ShieldCheck, Undo2, UserMinus, UserPlus, Users, X } from 'lucide-react';
-import { KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Avatar, Empty, ErrorBox, Field, Modal, Spinner, Tabs, UserPicker, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -171,6 +171,9 @@ function Conversation({ roomId }: { roomId: string }) {
   const [sending, setSending] = useState(false);
   const [panel, setPanel] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const loc = useLocation();
+  const focusInput = () => inputRef.current?.focus({ preventScroll: true });
   const scrollEnd = (smooth: boolean) => scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
   const r = room.data;
 
@@ -214,6 +217,19 @@ function Conversation({ roomId }: { roomId: string }) {
     return () => offs.forEach((f) => f());
   }, [roomId, markRead, qc, nav, toast]);
 
+  // Mở cuộc trò chuyện (kể cả bấm lại cuộc đang mở) thì nhảy thẳng vào ô gõ tin nhắn
+  const ready = !!room.data;
+  useEffect(() => {
+    if (ready) focusInput();
+  }, [ready, roomId, loc.key]);
+
+  // Bấm vào vùng tin nhắn (không phải nút/liên kết, không đang bôi đen chữ) cũng đưa con trỏ về ô gõ
+  const onAreaClick = (e: MouseEvent) => {
+    if ((e.target as HTMLElement).closest('a,button,input,textarea,select,label,[role="button"]')) return;
+    if (window.getSelection()?.toString()) return;
+    focusInput();
+  };
+
   const loadOlder = async () => {
     if (!msgs.length) return;
     const x = await api.get<Msg[]>(`/chat/rooms/${roomId}/messages`, { before: msgs[0].createdAt, limit: 50 });
@@ -234,6 +250,7 @@ function Conversation({ roomId }: { roomId: string }) {
       setFiles([]);
       setTimeout(() => scrollEnd(true), 30);
       qc.invalidateQueries({ queryKey: ['chat-rooms'] });
+      focusInput();
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -265,7 +282,7 @@ function Conversation({ roomId }: { roomId: string }) {
           </div>
           {r.type === 'GROUP' && <button className="btn-ghost min-h-10 px-2.5" onClick={() => setPanel((x) => !x)} aria-expanded={panel} aria-label="Thành viên nhóm"><Users className="size-5" /></button>}
         </header>
-        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto bg-paper px-3 py-4 sm:px-5" aria-live="polite">
+        <div ref={scroller} onClick={onAreaClick} className="min-h-0 flex-1 overflow-y-auto bg-paper px-3 py-4 sm:px-5" aria-live="polite">
           {hasMore && msgs.length >= 50 && <div className="mb-3 text-center"><button className="btn-secondary min-h-8 text-xs" onClick={loadOlder}>Xem tin nhắn cũ hơn</button></div>}
           <div className="mb-4 flex justify-center"><span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs text-muted ring-1 ring-line"><ShieldCheck className="size-3.5 text-jade" /> Chỉ thành viên đọc được, kể cả quản trị viên cũng không xem được</span></div>
           {msgs.map((m, i) => {
@@ -326,6 +343,7 @@ function Conversation({ roomId }: { roomId: string }) {
             <label className="sr-only" htmlFor="chat-input">Soạn tin nhắn</label>
             <textarea
               id="chat-input"
+              ref={inputRef}
               rows={1}
               className="input max-h-36 min-h-11 resize-none py-2.5"
               placeholder={`Nhắn tới ${title}`}

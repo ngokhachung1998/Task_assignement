@@ -200,7 +200,7 @@ export function Layout() {
       <main className="mx-auto max-w-[1400px] px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:pb-10">
         <PushBanner />
         <Outlet />
-        {org && (
+        {org && loc.pathname === '/' && (
           <footer className="mt-10 border-t border-line pt-4 text-xs leading-relaxed text-muted">
             <span className="font-semibold text-lead">{org.name}</span>
             {[org.taxCode && `MST: ${org.taxCode}`, org.address, org.phone && `ĐT: ${org.phone}`, org.email].filter(Boolean).map((x) => (
