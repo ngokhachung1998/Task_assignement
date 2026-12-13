@@ -1,6 +1,9 @@
 import clsx from 'clsx';
-import { Download, File as FileIcon, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, X } from 'lucide-react';
+import { Download, Eye, File as FileIcon, FileArchive, FileImage, FileSpreadsheet, FileText, Loader2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { OfficePreview, officeKind, type OfficeKind } from '../components/OfficePreview';
+import { Modal } from '../components/ui';
 import { api } from '../lib/api';
 import type { FileMeta } from '../lib/chat';
 import { fSize as fileSize } from '../lib/format';
@@ -122,31 +125,53 @@ function ImageAttachment({ roomId, f, onOpen }: { roomId: string; f: FileMeta; o
 function FileAttachment({ roomId, f, mine }: { roomId: string; f: FileMeta; mine: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(false);
+  const [view, setView] = useState<{ blob: Blob; kind: OfficeKind } | null>(null);
   const Icon = iconFor(f);
+  const kind = officeKind(f.name);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setErr(false);
+    try {
+      await fn();
+    } catch {
+      setErr(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Word/Excel: bấm vào thẻ để xem trước; tệp khác: bấm để tải về
+  const open = () => run(kind ? async () => setView({ blob: await fetchFile(roomId, f), kind }) : () => saveFile(roomId, f));
   return (
-    <button
-      type="button"
-      className={clsx('flex w-64 max-w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left cursor-pointer', mine ? 'bg-white/10 hover:bg-white/15' : 'bg-paper ring-1 ring-line hover:bg-ink-50')}
-      onClick={async () => {
-        setBusy(true);
-        setErr(false);
-        try {
-          await saveFile(roomId, f);
-        } catch {
-          setErr(true);
-        } finally {
-          setBusy(false);
-        }
-      }}
-      aria-label={`Tải xuống ${f.name}`}
-    >
-      <Icon className="size-8 shrink-0 opacity-80" aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-medium">{f.name}</span>
-        <span className={clsx('block text-xs', mine ? 'text-white/70' : 'text-muted')}>{err ? 'Không tải được tệp' : fileSize(f.size)}</span>
-      </span>
-      {busy ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4 opacity-70" aria-hidden />}
-    </button>
+    <>
+      <button
+        type="button"
+        className={clsx('flex w-64 max-w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left cursor-pointer', mine ? 'bg-white/10 hover:bg-white/15' : 'bg-paper ring-1 ring-line hover:bg-ink-50')}
+        onClick={open}
+        aria-label={kind ? `Xem trước ${f.name}` : `Tải xuống ${f.name}`}
+      >
+        <Icon className="size-8 shrink-0 opacity-80" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium">{f.name}</span>
+          <span className={clsx('block text-xs', mine ? 'text-white/70' : 'text-muted')}>{err ? 'Không tải được tệp' : kind ? `${fileSize(f.size)} · Bấm để xem` : fileSize(f.size)}</span>
+        </span>
+        {busy ? <Loader2 className="size-4 animate-spin" /> : kind ? <Eye className="size-4 opacity-70" aria-hidden /> : <Download className="size-4 opacity-70" aria-hidden />}
+      </button>
+      {/* Đưa ra ngoài bong bóng tin nhắn để không kế thừa màu chữ và không kích hoạt thao tác của khung chat */}
+      {view && createPortal(
+        <div className="text-lead text-base" onClick={(e) => e.stopPropagation()}>
+        <Modal
+          open
+          onClose={() => setView(null)}
+          title={f.name}
+          xl
+          footer={<button className="btn-secondary" onClick={() => saveFile(roomId, f)}><Download className="size-4" /> Tải xuống</button>}
+        >
+          <OfficePreview blob={view.blob} kind={view.kind} />
+        </Modal>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }
 

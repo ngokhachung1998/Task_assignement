@@ -37,6 +37,12 @@ const SIGNATURES: Record<string, string[]> = {
 const TEXT_EXT = ['txt', 'csv', 'md', 'json', 'xml'];
 const DANGEROUS = ['exe', 'elf', 'msi', 'dmg', 'mach', 'deb', 'rpm', 'apk', 'cab', 'swf', 'class', 'wasm'];
 const PREVIEWABLE: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+/** Word/Excel mới được dựng bản xem trước ngay trên trình duyệt; máy chủ vẫn gửi dạng tải về (octet-stream) */
+const CLIENT_PREVIEW = ['docx', 'xlsx'];
+const isPreviewable = (name: string) => {
+  const ext = path.extname(name).slice(1).toLowerCase();
+  return !!PREVIEWABLE[ext] || CLIENT_PREVIEW.includes(ext);
+};
 
 export interface UploadInput {
   category: DocumentCategory;
@@ -172,7 +178,7 @@ export class FilesService {
       versions: d.versions.map(({ storageKey, ...v }) => ({
         ...v,
         uploadedByName: names.get(v.uploadedBy),
-        previewable: Object.keys(PREVIEWABLE).includes(path.extname(v.originalName).slice(1).toLowerCase()),
+        previewable: isPreviewable(v.originalName),
         locked: !!v.submissionId,
       })),
     }));
@@ -192,7 +198,8 @@ export class FilesService {
     }
     const ext = path.extname(v.originalName).slice(1).toLowerCase();
     const canInline = inline && !!PREVIEWABLE[ext];
-    await this.audit.log({ actorId: user.id, action: canInline ? 'document.preview' : 'document.download', entityType: 'document_version', entityId: v.id, taskId: v.document.taskId, meta });
+    const isPreview = inline && isPreviewable(v.originalName);
+    await this.audit.log({ actorId: user.id, action: isPreview ? 'document.preview' : 'document.download', entityType: 'document_version', entityId: v.id, taskId: v.document.taskId, meta });
     return { path: full, name: v.originalName, mime: canInline ? PREVIEWABLE[ext] : 'application/octet-stream', inline: canInline, size: v.sizeBytes };
   }
 

@@ -198,7 +198,7 @@ export function Pagination({ page, totalPages, total, onChange }: { page: number
 }
 
 // ---------------- Hộp thoại ----------------
-export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+export function Modal({ open, onClose, title, children, footer, wide, xl }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; xl?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   useEffect(() => {
@@ -215,7 +215,7 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-lead/40 p-0 backdrop-blur-[2px] sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={clsx('card modal-in w-full max-h-[92vh] flex flex-col rounded-b-none pb-[env(safe-area-inset-bottom)] sm:rounded-xl sm:pb-0 shadow-2xl', wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} className={clsx('card modal-in w-full max-h-[92vh] flex flex-col rounded-b-none pb-[env(safe-area-inset-bottom)] sm:rounded-xl sm:pb-0 shadow-2xl', xl ? 'sm:max-w-5xl' : wide ? 'sm:max-w-3xl' : 'sm:max-w-lg')}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 id={titleId} className="font-semibold text-ink">{title}</h2>
           <button className="btn-ghost px-2 min-h-9" onClick={onClose} aria-label="Đóng">
