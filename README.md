@@ -72,6 +72,8 @@ Khi mở trang qua HTTPS:
 3. Mỗi nhân viên vào **Thông báo > Tùy chọn nhận thông báo**, bấm **Liên kết Telegram** rồi bấm **Start** trong bot (đường dẫn dùng một lần, hết hạn sau 15 phút). Có thể bật/tắt Telegram theo từng loại thông báo; gõ `/stop` trong bot để ngừng nhận.
 4. Nhóm phòng ban (tùy chọn): thêm bot vào nhóm Telegram, gõ `/id` trong nhóm để lấy mã nhóm, dán vào phòng ban tương ứng ở Cấu hình > Telegram và chọn loại thông báo gửi vào nhóm.
 
+Mỗi tin có nút **Mở công việc** mở thẳng công việc (cần đặt `APP_URL` là địa chỉ người dùng truy cập được, không phải localhost). Trên Android đã cài ứng dụng (PWA) bằng Chrome, tắt trình duyệt trong Telegram (Cài đặt > Cài đặt trò chuyện > Trình duyệt trong ứng dụng) để nút mở bằng ứng dụng đã cài. iPhone luôn mở bằng Safari, không mở được ứng dụng đã thêm vào màn hình chính.
+
 API tự nhận lệnh từ bot bằng long polling nên không cần mở cổng hay webhook; máy chủ chỉ cần ra được `api.telegram.org`. Mỗi bot chỉ chạy với một bản API (đặt `TELEGRAM_POLLING=false` ở các bản khác nếu chạy nhiều bản).
 
 ## Chạy trên máy phát triển
