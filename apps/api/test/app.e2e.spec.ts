@@ -787,6 +787,12 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     // chưa chuyển: kế toán không thấy đơn
     expect((await up('nv.lan')).status).toBe(404);
     await as('nv.nam').post(`/tasks/${id}/order/handover`).expect(200);
+    // cả phòng kế toán được thêm làm người phối hợp, không trùng thông báo
+    const collabs = await prisma.taskParticipant.findMany({ where: { taskId: id, role: 'COLLABORATOR' } });
+    expect(collabs.map((c) => c.userId)).toEqual(expect.arrayContaining([ids['nv.lan'], ids['tp.ketoan']]));
+    expect(await prisma.notification.count({ where: { taskId: id, recipientId: ids['nv.lan'] } })).toBe(1);
+    const mine = await as('nv.lan').get('/tasks?view=my');
+    expect(mine.body.items.map((x: any) => x.id)).toContain(id);
     const lan = await as('nv.lan').get(`/tasks/${id}`);
     expect(lan.body.can.uploadExecution).toBe(true);
     expect(lan.body.can.supplement).toBe(true);
