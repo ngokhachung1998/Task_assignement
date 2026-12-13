@@ -17,6 +17,11 @@ const VIEWS = {
   all: { title: 'Tất cả công việc', sub: 'Toàn bộ công việc trong phạm vi bạn được xem' },
 } as const;
 type View = keyof typeof VIEWS;
+/** Hai dòng con của Chờ xuất hóa đơn */
+const INVOICE_SUB = {
+  NONE: { title: 'Đơn hàng chờ xuất nháp', sub: 'Đơn đã chuyển kế toán, chưa có hóa đơn nháp' },
+  HAS: { title: 'Đơn hàng chờ ký hóa đơn', sub: 'Đã có hóa đơn nháp, đang chờ ký để xuất hóa đơn' },
+} as const;
 
 export function useRefData() {
   const types = useQuery({ queryKey: ['task-types'], queryFn: () => api.get('/config/task-types'), staleTime: 300000 });
@@ -52,6 +57,7 @@ export function TaskListPage() {
     departmentId: sp.get('departmentId') ?? undefined,
     customerId: sp.get('customerId') ?? undefined,
     orderStage: sp.get('orderStage') ?? undefined,
+    invoiceDraft: v === 'invoice' ? sp.get('invoiceDraft') ?? undefined : undefined,
     overdue: sp.get('overdue') ?? undefined,
     dueSoon: sp.get('dueSoon') ?? undefined,
     rework: sp.get('rework') ?? undefined,
@@ -78,8 +84,8 @@ export function TaskListPage() {
   return (
     <>
       <PageHeader
-        title={VIEWS[v].title}
-        subtitle={VIEWS[v].sub}
+        title={v === 'invoice' && params.invoiceDraft ? INVOICE_SUB[params.invoiceDraft as 'NONE' | 'HAS'].title : VIEWS[v].title}
+        subtitle={v === 'invoice' && params.invoiceDraft ? INVOICE_SUB[params.invoiceDraft as 'NONE' | 'HAS'].sub : VIEWS[v].sub}
         actions={can(PERM.TASK_CREATE) && (selectedCustomer?.isActive
           ? <Link to={`/tasks/new?customerId=${selectedCustomer.id}`} className="btn-primary"><Plus className="size-4" /> Tạo đơn hàng {selectedCustomer.code}</Link>
           : <Link to="/tasks/new" className="btn-primary"><Plus className="size-4" /> Giao việc mới</Link>)}

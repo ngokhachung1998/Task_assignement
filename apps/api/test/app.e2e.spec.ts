@@ -919,6 +919,13 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     const inbox = await as('nv.lan').get('/tasks?view=invoice');
     const item = inbox.body.items.find((x: any) => x.id === id);
     expect(item.hasDraftInvoice).toBe(true);
+    // tách Chờ xuất hóa đơn thành Chờ xuất nháp / Chờ ký
+    const sign = await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=HAS');
+    expect(sign.body.items.map((x: any) => x.id)).toEqual([id]);
+    const noDraft = await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=NONE');
+    expect(noDraft.body.items.map((x: any) => x.id)).not.toContain(id);
+    expect(noDraft.body.total + sign.body.total).toBe(inbox.body.total);
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=X')).status).toBe(400);
     const n = await prisma.notification.findFirst({ where: { taskId: id, recipientId: ids['tp.kinhdoanh'], title: { contains: 'hóa đơn nháp' } } });
     expect(n).toBeTruthy();
     // xóa hóa đơn nháp thì quay về Chờ xuất hóa đơn

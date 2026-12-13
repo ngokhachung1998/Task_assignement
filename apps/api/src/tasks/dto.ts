@@ -138,6 +138,8 @@ export class TaskListQuery extends PageQuery {
   @IsOptional() @IsUUID() customerId?: string;
   /** Lọc theo giai đoạn đơn hàng; READY = đã sản xuất xong, chưa chuyển kế toán; ORDER = mọi đơn hàng; NONE = không gắn khách hàng */
   @IsOptional() @IsIn(['PRODUCTION', 'READY', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
+  /** Chờ xuất hóa đơn: NONE = chờ xuất nháp (chưa có hóa đơn nháp), HAS = chờ ký (đã có hóa đơn nháp) */
+  @IsOptional() @IsIn(['NONE', 'HAS']) invoiceDraft?: 'NONE' | 'HAS';
   @IsOptional() @IsDateString() dueFrom?: string;
   @IsOptional() @IsDateString() dueTo?: string;
   @IsOptional() @Transform(toBool) @IsBoolean() overdue?: boolean;
