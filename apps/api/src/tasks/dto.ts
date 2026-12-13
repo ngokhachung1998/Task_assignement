@@ -17,7 +17,14 @@ export class RecurrenceDto {
 }
 
 export class TaskItemDto {
+  /** Hàng trong danh mục: id sản phẩm. Hàng ngoài danh mục: id do trình duyệt tạo (UUID) */
   @IsUUID() productId: string;
+  /** Hàng không có sẵn trong danh mục, người giao tự nhập tên và đơn vị */
+  @IsOptional() @IsBoolean() custom?: boolean;
+  @IsOptional() @IsString() @MaxLength(200) name?: string;
+  @IsOptional() @IsString() @MaxLength(30) unit?: string;
+  /** Hàng ngoài danh mục là phụ kiện: id của hàng chính đi kèm */
+  @IsOptional() @IsUUID() parentProductId?: string;
   @IsInt() @Min(1, { message: 'Số lượng phải từ 1' }) @Max(1000000) quantity: number;
 }
 

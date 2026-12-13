@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Paperclip, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Loader2, Paperclip, Plus, Trash2, X } from 'lucide-react';
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { CustomerDialog } from '../components/CustomerDialog';
@@ -15,19 +15,42 @@ const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').
 type TargetKind = 'USER' | 'DEPARTMENT' | 'TEAM';
 const REMINDER_CHOICES = [1, 3, 5, 7];
 
-/** Danh sách hàng gửi lên: chỉ phụ kiện của hàng chính đã chọn */
-function selectedItems(products: Product[], value: Record<string, number>) {
-  const out: { productId: string; quantity: number }[] = [];
+/** Hàng hóa thêm ngoài danh mục (không có sẵn trong cấu hình) */
+export interface CustomItem { id: string; name: string; unit: string; quantity: number; parentId: string | null }
+
+const newId = (): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (Number(c) ^ (Math.random() * 16) >> (Number(c) / 4)).toString(16));
+
+/** Danh sách hàng gửi lên: chỉ phụ kiện của hàng chính đã chọn; hàng ngoài danh mục giữ nguyên thứ tự nhập */
+function selectedItems(products: Product[], value: Record<string, number>, custom: CustomItem[]) {
+  const out: { productId: string; quantity: number; custom?: true; name?: string; unit?: string; parentProductId?: string }[] = [];
+  const customOf = (parentId: string) =>
+    custom.filter((c) => c.parentId === parentId && c.name.trim()).map((c) => ({ productId: c.id, quantity: c.quantity, custom: true as const, name: c.name.trim(), unit: c.unit.trim() || 'Cái', parentProductId: parentId }));
   for (const p of products) {
     if (!value[p.id]) continue;
     out.push({ productId: p.id, quantity: value[p.id] });
     for (const a of p.accessories ?? []) if (value[a.id]) out.push({ productId: a.id, quantity: value[a.id] });
+    out.push(...customOf(p.id));
+  }
+  for (const c of custom) {
+    if (c.parentId || !c.name.trim()) continue;
+    out.push({ productId: c.id, quantity: c.quantity, custom: true, name: c.name.trim(), unit: c.unit.trim() || 'Cái' });
+    out.push(...customOf(c.id));
   }
   return out;
 }
 
-/** Tích chọn hàng chính, phụ kiện đi kèm và điền số lượng */
-function ItemsPicker({ products, value, onChange }: { products: Product[]; value: Record<string, number>; onChange: (v: Record<string, number>) => void }) {
+const qtyOf = (q: number) => Math.max(1, Math.floor(q) || 1);
+
+/** Tích chọn hàng chính, phụ kiện đi kèm (thu gọn được), điền số lượng; thêm hàng ngoài danh mục */
+function ItemsPicker({ products, value, onChange, custom, onCustomChange }: {
+  products: Product[]; value: Record<string, number>; onChange: (v: Record<string, number>) => void;
+  custom: CustomItem[]; onCustomChange: (v: CustomItem[]) => void;
+}) {
+  // undefined = tự động: mở khi hàng chính được chọn hoặc có phụ kiện đã chọn
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (id: string, on: boolean, qty = 1, also: Product[] = [], parentId?: string) => {
     const n = { ...value };
     if (on) {
@@ -37,41 +60,110 @@ function ItemsPicker({ products, value, onChange }: { products: Product[]; value
     else {
       delete n[id];
       for (const a of also) delete n[a.id];
+      if (!parentId) onCustomChange(custom.filter((c) => c.parentId !== id)); // bỏ hàng chính thì bỏ cả phụ kiện tự thêm
     }
     onChange(n);
   };
-  const setQty = (id: string, q: number) => onChange({ ...value, [id]: Math.max(1, Math.floor(q) || 1) });
-  const row = (p: Product, accessory?: boolean, parent?: Product) => {
+  const setQty = (id: string, q: number) => onChange({ ...value, [id]: qtyOf(q) });
+  const patchCustom = (id: string, patch: Partial<CustomItem>) => onCustomChange(custom.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const removeCustom = (id: string) => onCustomChange(custom.filter((c) => c.id !== id && c.parentId !== id));
+  const addCustom = (parentId: string | null) => {
+    if (parentId && products.some((p) => p.id === parentId) && !value[parentId]) onChange({ ...value, [parentId]: 1 });
+    if (parentId) setOpen({ ...open, [parentId]: true });
+    onCustomChange([...custom, { id: newId(), name: '', unit: 'Cái', quantity: 1, parentId }]);
+  };
+
+  const qtyBox = (label: string, q: number, set: (q: number) => void, unit: React.ReactNode) => (
+    <span className="flex items-center gap-1.5 text-sm">
+      <input type="number" min={1} className="input min-h-9 w-24 text-right tabular" value={q} onChange={(e) => set(Number(e.target.value))} aria-label={`Số lượng ${label}`} />
+      {unit}
+    </span>
+  );
+  const expander = (id: string, isOpen: boolean, summary: string) => (
+    <button type="button" onClick={() => setOpen({ ...open, [id]: !isOpen })} aria-expanded={isOpen}
+      className="flex size-7 shrink-0 items-center justify-center rounded text-muted hover:bg-paper hover:text-ink" title={isOpen ? 'Thu gọn phụ kiện' : `Mở rộng phụ kiện (${summary})`}>
+      <ChevronRight className={`size-4 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+    </button>
+  );
+  const accessoryCount = (n: number, picked: number) => (n ? `${picked}/${n} phụ kiện` : 'Thêm phụ kiện');
+
+  const catalogRow = (p: Product, accessory?: boolean, parent?: Product) => {
     const on = !!value[p.id];
     return (
-      <div key={p.id} className={`flex items-center gap-3 px-3 py-2 ${accessory ? 'pl-9' : ''}`}>
+      <div key={p.id} className={`flex items-center gap-3 py-2 pr-3 ${accessory ? 'pl-[4.25rem]' : 'pl-3'}`}>
         <label className="flex flex-1 items-center gap-2 text-sm cursor-pointer">
           <input type="checkbox" className="size-4 accent-ink" checked={on} onChange={(e) => toggle(p.id, e.target.checked, 1, accessory ? [] : p.accessories, parent?.id)} />
           <span className={accessory ? '' : 'font-medium text-ink'}>{p.name}</span>
           {p.model && <span className="text-muted tabular">{p.model}</span>}
         </label>
-        {on && (
-          <span className="flex items-center gap-1.5 text-sm">
-            <input type="number" min={1} className="input min-h-9 w-24 text-right tabular" value={value[p.id]} onChange={(e) => setQty(p.id, Number(e.target.value))} aria-label={`Số lượng ${p.name}`} />
-            <span className="w-10 text-muted">{p.unit}</span>
-          </span>
-        )}
+        {on && qtyBox(p.name, value[p.id], (q) => setQty(p.id, q), <span className="w-10 text-muted">{p.unit}</span>)}
       </div>
     );
   };
+  const customRow = (c: CustomItem, accessory: boolean) => (
+    <div key={c.id} className={`flex flex-wrap items-center gap-2 py-2 pr-3 ${accessory ? 'pl-[4.25rem]' : 'pl-3'}`}>
+      <input className="input min-h-9 min-w-40 flex-1" placeholder={accessory ? 'Tên phụ kiện, ví dụ: Dây loa' : 'Tên hàng hóa, ví dụ: Loa'} value={c.name} maxLength={200}
+        onChange={(e) => patchCustom(c.id, { name: e.target.value })} aria-label="Tên hàng hóa ngoài danh mục" autoFocus={!c.name} />
+      {qtyBox(c.name || 'hàng hóa', c.quantity, (q) => patchCustom(c.id, { quantity: qtyOf(q) }),
+        <input className="input min-h-9 w-20" value={c.unit} maxLength={30} placeholder="Cái" onChange={(e) => patchCustom(c.id, { unit: e.target.value })} aria-label="Đơn vị" />)}
+      <button type="button" className="flex size-8 items-center justify-center rounded text-muted hover:bg-seal-50 hover:text-seal" onClick={() => removeCustom(c.id)} title="Xóa" aria-label="Xóa hàng hóa">
+        <X className="size-4" />
+      </button>
+    </div>
+  );
+  const addLink = (label: string, parentId: string | null, indent: string) => (
+    <div className={`py-1.5 ${indent}`}>
+      <button type="button" className="inline-flex items-center gap-1 text-sm font-medium text-sky hover:underline" onClick={() => addCustom(parentId)}>
+        <Plus className="size-4" /> {label}
+      </button>
+    </div>
+  );
+  const accessoryPanel = (parentId: string, catalogAcc: Product[], parent?: Product) => (
+    <div className="border-t border-dashed border-line bg-paper/60 pb-1">
+      <div className="pl-[4.25rem] pt-2 text-xs font-medium text-muted">Phụ kiện đi kèm</div>
+      {catalogAcc.map((a) => catalogRow(a, true, parent))}
+      {custom.filter((c) => c.parentId === parentId).map((c) => customRow(c, true))}
+      {addLink('Thêm phụ kiện khác', parentId, 'pl-[4.25rem]')}
+    </div>
+  );
+
+  const customMains = custom.filter((c) => !c.parentId);
   return (
     <div className="divide-y divide-line rounded-md border border-line">
-      {products.map((p) => (
-        <div key={p.id}>
-          {row(p)}
-          {p.accessories?.length ? (
-            <div className="border-t border-dashed border-line bg-paper/60">
-              <div className="px-9 pt-2 text-xs font-medium text-muted">Phụ kiện đi kèm</div>
-              {p.accessories.map((a) => row(a, true, p))}
+      {products.map((p) => {
+        const acc = p.accessories ?? [];
+        const extra = custom.filter((c) => c.parentId === p.id).length;
+        const picked = acc.filter((a) => value[a.id]).length + extra;
+        const isOpen = open[p.id] ?? (!!value[p.id] || picked > 0);
+        return (
+          <div key={p.id}>
+            <div className="flex items-center">
+              <span className="pl-2">{expander(p.id, isOpen, accessoryCount(acc.length + extra, picked))}</span>
+              <div className="flex-1">{catalogRow(p)}</div>
             </div>
-          ) : null}
-        </div>
-      ))}
+            {!isOpen && (acc.length > 0 || extra > 0) && (
+              <button type="button" className="-mt-1 block pb-2 pl-[4.25rem] text-xs text-muted hover:text-ink" onClick={() => setOpen({ ...open, [p.id]: true })}>
+                {accessoryCount(acc.length + extra, picked)}
+              </button>
+            )}
+            {isOpen && accessoryPanel(p.id, acc, p)}
+          </div>
+        );
+      })}
+      {customMains.map((c) => {
+        const extra = custom.filter((x) => x.parentId === c.id).length;
+        const isOpen = open[c.id] ?? extra > 0;
+        return (
+          <div key={c.id}>
+            <div className="flex items-center">
+              <span className="pl-2">{expander(c.id, isOpen, accessoryCount(extra, extra))}</span>
+              <div className="flex-1">{customRow(c, false)}</div>
+            </div>
+            {isOpen && accessoryPanel(c.id, [])}
+          </div>
+        );
+      })}
+      {addLink('Thêm hàng hóa ngoài danh mục', null, 'px-3 py-2')}
     </div>
   );
 }
@@ -102,6 +194,7 @@ export function TaskFormPage() {
   const [rememberDefaults, setRememberDefaults] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
   const [items, setItems] = useState<Record<string, number>>({});
+  const [customItems, setCustomItems] = useState<CustomItem[]>([]);
   const assignable = useQuery({ queryKey: ['assignable'], queryFn: () => api.get<UserLite[]>('/users/assignable') });
   const directory = useQuery({ queryKey: ['directory'], queryFn: () => api.get<UserLite[]>('/users/directory') });
   const teams = useQuery({ queryKey: ['teams'], queryFn: () => api.get('/teams') });
@@ -146,7 +239,8 @@ export function TaskFormPage() {
     setWatchers(t.watchers.map((w: any) => w.userId));
     setReminders((t.reminderOffsets ?? []).map((m: number) => m / 1440));
     setCustomerId(t.customerId ?? '');
-    setItems(Object.fromEntries((t.items ?? []).map((i: TaskItem) => [i.productId, i.quantity])));
+    setItems(Object.fromEntries((t.items ?? []).filter((i: TaskItem) => !i.custom).map((i: TaskItem) => [i.productId, i.quantity])));
+    setCustomItems((t.items ?? []).filter((i: TaskItem) => i.custom).map((i: TaskItem) => ({ id: i.productId, name: i.name, unit: i.unit, quantity: i.quantity, parentId: i.parentProductId })));
   }, [existing.data]);
 
   /** Mẫu đơn hàng: chọn khách hàng thì tự điền tên, loại công việc, người phụ trách */
@@ -199,10 +293,11 @@ export function TaskFormPage() {
     e.preventDefault();
     setErr(null);
     if (!f.dueAt) return setErr(new Error('Vui lòng chọn thời hạn hoàn thành'));
+    if (isProduction && customItems.some((c) => !c.name.trim())) return setErr(new Error('Nhập tên cho hàng hóa thêm ngoài danh mục, hoặc xóa dòng còn trống'));
     const common = {
       title: f.title, priorityId: f.priorityId, description: f.description || undefined, internalNote: f.internalNote || undefined,
       startDate: f.startDate ? new Date(f.startDate).toISOString() : undefined, dueAt: new Date(f.dueAt).toISOString(),
-      items: isProduction && products.data?.length ? selectedItems(products.data ?? [], items) : editing && existing.data?.items?.length && !isProduction ? [] : undefined,
+      items: isProduction && products.data ? selectedItems(products.data, items, customItems) : editing && existing.data?.items?.length && !isProduction ? [] : undefined,
       customFields: f.customFields, customerId: isProduction && customerId ? customerId : editing && existing.data?.customerId ? null : undefined, supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
     };
     setBusy(true);
@@ -289,10 +384,10 @@ export function TaskFormPage() {
         <Field label="Nội dung và mô tả chi tiết" className="sm:col-span-2">
           <textarea className="textarea min-h-32" value={f.description} onChange={(e) => set('description', e.target.value)} />
         </Field>
-        {isProduction && (products.data?.length ?? 0) > 0 && (
+        {isProduction && products.data && (
           <div className="sm:col-span-2">
             <span className="label">Hàng hóa và phụ kiện</span>
-            <ItemsPicker products={products.data!} value={items} onChange={setItems} />
+            <ItemsPicker products={products.data} value={items} onChange={setItems} custom={customItems} onCustomChange={setCustomItems} />
           </div>
         )}
         {type?.fields?.map((fd: any) => (

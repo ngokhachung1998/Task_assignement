@@ -858,5 +858,27 @@ describe('Khách hàng tối giản và danh mục hàng hóa theo loại công 
     expect(p.body.progressPercent).toBe(75);
     expect(p.body.items.map((i: any) => i.doneQuantity)).toEqual([2, 4]);
     expect((await as('nv.nam').post(`/tasks/${t.body.id}/progress`, { percent: 0, content: 'x x x', itemsDone: [{ productId: tu.body.id, doneQuantity: 1 }] })).status).toBe(400);
+
+    // Hàng ngoài danh mục: hàng chính tự thêm (Loa) kèm phụ kiện tự thêm, và phụ kiện tự thêm dưới hàng trong danh mục
+    const loa = '5b7c8d9e-0000-4000-8000-000000000001', day = '5b7c8d9e-0000-4000-8000-000000000002', jack = '5b7c8d9e-0000-4000-8000-000000000003';
+    const c = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Lắp loa', items: [
+      { productId: loa, custom: true, name: ' Loa ', unit: 'Chiếc', quantity: 3 },
+      { productId: main.body.id, quantity: 1 },
+      { productId: jack, custom: true, name: 'Jack nối', quantity: 2, parentProductId: main.body.id },
+      { productId: day, custom: true, name: 'Dây loa', unit: 'Mét', quantity: 50, parentProductId: loa },
+    ] }));
+    expect(c.status).toBe(201);
+    expect(c.body.items.map((i: any) => [i.name, i.unit, i.quantity, !!i.custom])).toEqual([
+      ['Loa', 'Chiếc', 3, true], ['Dây loa', 'Mét', 50, true], ['Cụm thu', 'Bộ', 1, false], ['Jack nối', 'Cái', 2, true],
+    ]);
+    // Tiến độ theo hàng ngoài danh mục
+    await as('nv.nam').post(`/tasks/${c.body.id}/accept`).expect(200);
+    const cp = await as('nv.nam').post(`/tasks/${c.body.id}/progress`, { percent: 0, content: 'Đã lắp 1 loa', itemsDone: [{ productId: loa, doneQuantity: 1 }] });
+    expect(cp.status).toBe(201);
+    expect(cp.body.items[0].doneQuantity).toBe(1);
+    // Thiếu tên, phụ kiện không có hàng chính, dùng trùng id sản phẩm thật
+    expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: loa, custom: true, name: '  ', quantity: 1 }] }))).status).toBe(400);
+    expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: day, custom: true, name: 'Dây', quantity: 1, parentProductId: loa }] }))).status).toBe(400);
+    expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: tu.body.id, custom: true, name: 'Giả', quantity: 1 }] }))).status).toBe(400);
   });
 });
