@@ -805,7 +805,7 @@ function OrderCard({ t }: { t: any }) {
         footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-primary" disabled={busy} onClick={() => run('handover', {}, 'Đã chuyển phòng kế toán')}>{busy && <Loader2 className="size-4 animate-spin" />} Chuyển kế toán</button></>}
       >
         <ErrorBox error={err} />
-        <p className="text-sm">Đơn hàng {t.code} của <b className="font-medium">{t.customer?.name}</b> sẽ chuyển sang <b className="font-medium">Chờ xuất hóa đơn</b> và phòng kế toán nhận thông báo ngay.</p>
+        <p className="text-sm">Đơn hàng {t.code} của <b className="font-medium">{t.customer?.name}</b> sẽ chuyển sang <b className="font-medium">Chờ xuất hóa đơn</b>, cả phòng kế toán được thêm làm người phối hợp và nhận thông báo ngay.</p>
         <p className="mt-2 text-sm text-muted">Khách hàng gộp nhiều đơn: chờ đủ đơn rồi mới chuyển, kế toán xuất một hóa đơn cho các đơn đó.</p>
       </Modal>
       <Modal

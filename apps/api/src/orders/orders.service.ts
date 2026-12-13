@@ -106,11 +106,26 @@ export class OrdersService {
       data: { orderStage: 'AWAITING_INVOICE', productionDoneAt: new Date(), productionDoneBy: actorId, rowVersion: { increment: 1 } },
     });
     if (!r.count) return false;
+    const added = await this.addAccountantsInTx(tx, taskId);
     await this.audit.log(
-      { actorId, action: 'order.handover', entityType: 'task', entityId: taskId, taskId, before: { stage: 'PRODUCTION' }, after: { stage: 'AWAITING_INVOICE', auto }, meta },
+      {
+        actorId, action: 'order.handover', entityType: 'task', entityId: taskId, taskId,
+        before: { stage: 'PRODUCTION' }, after: { stage: 'AWAITING_INVOICE', auto, ...(added.length ? { addedCollaborators: added } : {}) }, meta,
+      },
       tx,
     );
     return true;
+  }
+
+  /** Thêm cả phòng kế toán làm người phối hợp để họ thấy đơn trong "Việc của tôi" và được báo khi có thay đổi */
+  private async addAccountantsInTx(tx: Tx, taskId: string) {
+    const ids = await this.scope.accountantUserIds();
+    if (!ids.length) return [];
+    const existing = await tx.taskParticipant.findMany({ where: { taskId, role: { in: ['OWNER', 'COLLABORATOR'] } }, select: { userId: true } });
+    const have = new Set(existing.map((p) => p.userId));
+    const add = ids.filter((id) => !have.has(id));
+    if (add.length) await tx.taskParticipant.createMany({ data: add.map((userId) => ({ taskId, userId, role: 'COLLABORATOR' as const })), skipDuplicates: true });
+    return add;
   }
 
   /** Báo cho kế toán (và người giao việc) rằng đơn hàng đã sản xuất xong, chờ xuất hóa đơn */
@@ -131,10 +146,14 @@ export class OrdersService {
   async handover(user: AuthUser, taskId: string, meta: RequestMeta) {
     await this.locked(user, taskId, async (tx, acc) => {
       this.tasks.ensure(acc, 'handoverProduction', 'Đơn hàng không ở giai đoạn sản xuất hoặc bạn không phụ trách đơn này');
+      if (!(await this.scope.accountantUserIds()).length)
+        throw badRequest('Chưa xác định được phòng kế toán (hoặc phòng chưa có thành viên). Vào Cài đặt > Đơn hàng để chọn phòng kế toán.', 'NO_ACCOUNTING_DEPT');
       await this.handoverInTx(tx, taskId, user.id, meta, false);
     });
     await this.notifyHandover(taskId, user);
-    const rec = await this.tasks.recipients(taskId, ['OWNER', 'COLLABORATOR', 'SUPERVISOR'], true);
+    // Kế toán đã nhận thông báo riêng ở trên
+    const accountants = new Set(await this.scope.accountantUserIds());
+    const rec = (await this.tasks.recipients(taskId, ['OWNER', 'COLLABORATOR', 'SUPERVISOR'], true)).filter((id) => !accountants.has(id));
     const t = await this.prisma.task.findUniqueOrThrow({ where: { id: taskId }, select: { code: true } });
     await this.notifications.notify(rec, { type: 'TASK_STATUS_CHANGED', title: `${t.code} đã chuyển phòng kế toán xuất hóa đơn`, taskId, actorId: user.id });
     return this.tasks.get(user, taskId);
