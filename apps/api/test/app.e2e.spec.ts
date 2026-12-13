@@ -673,6 +673,7 @@ describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
       calls.push({ token, method, body });
       if (token !== TOKEN) throw Object.assign(new Error('Unauthorized'), { code: 401 });
       if (method === 'getMe') return { id: 1, username: 'congty_tms_bot' };
+      if (method === 'sendMessage' && body.chat_id === '-100') throw Object.assign(new Error('Bad Request: chat not found'), { code: 400 });
       if (method === 'sendMessage' && body.chat_id === '999') throw Object.assign(new Error('Forbidden: bot was blocked by the user'), { code: 403 });
       return { message_id: 1 };
     };
@@ -732,6 +733,25 @@ describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
     expect(sentTo('555')).toHaveLength(0);
     expect(sentTo('-100200300')).toHaveLength(1);
     await as('nv.lan').put('/notifications/preferences', { items: [{ type: 'TASK_ASSIGNED', inApp: true, email: false, telegram: true }] });
+
+    // Telegram từ chối tin định dạng (ví dụ liên kết) -> gửi lại dạng chữ thường, vẫn tới nơi
+    const oldUrl = process.env.APP_URL;
+    process.env.APP_URL = 'http://192.168.1.10:8080';
+    const base = tg.transport;
+    tg.transport = async (token, method, body) => {
+      if (method === 'sendMessage' && body.parse_mode === 'HTML' && String(body.text).includes('<a href')) throw Object.assign(new Error("Bad Request: can't parse entities"), { code: 400 });
+      return base(token, method, body);
+    };
+    calls.length = 0;
+    expect(await tg.sendNow([ids['nv.lan']], [], { type: 'TASK_COMMENT', title: 'Bình luận <mới>', taskId: 'abc' })).toBe(1);
+    expect(sentTo('555')[0].body.parse_mode).toBeUndefined();
+    expect(sentTo('555')[0].body.text).toContain('Bình luận <mới>');
+    expect(sentTo('555')[0].body.text).toContain('Mở trên hệ thống: http://192.168.1.10:8080/tasks/abc');
+    tg.transport = base;
+    process.env.APP_URL = oldUrl;
+    // nhóm sai mã -> ghi lỗi gần nhất cho quản trị viên xem
+    expect((await as('admin').post('/settings/telegram/test', { chatId: '-100' })).status).toBe(400);
+    expect((await as('admin').get('/settings/telegram/status')).body.lastError).toMatchObject({ chatId: '-100', message: 'Bad Request: chat not found' });
 
     // gửi thử, hủy liên kết bằng /stop
     expect((await as('nv.lan').post('/me/telegram/test')).body.ok).toBe(true);

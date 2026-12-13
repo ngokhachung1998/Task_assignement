@@ -286,12 +286,14 @@ function TelegramTab() {
   const toast = useToast();
   const departments = useQuery({ queryKey: ['departments'], queryFn: () => api.get('/departments'), staleTime: 300000 });
   const [busy, setBusy] = useState('');
+  const status = useQuery({ queryKey: ['telegram-status'], queryFn: () => api.get('/settings/telegram/status'), refetchInterval: 15000 });
   if (q.isLoading) return <Spinner />;
   const tg = q.data.telegram;
   const test = async (chatId?: string) => {
     setBusy(chatId ?? 'me');
     await api.post('/settings/telegram/test', chatId ? { chatId } : {}).then(() => toast('Đã gửi tin thử qua Telegram'), (e) => toast(e.message, 'err'));
     setBusy('');
+    status.refetch();
   };
   return (
     <div className="grid max-w-4xl gap-4">
@@ -354,6 +356,15 @@ function TelegramTab() {
           </>
         )}
       </SettingsSection>
+      {status.data?.lastError && (
+        <section className="card border-rose-200 p-5 text-sm">
+          <h2 className="font-semibold text-ink">Lỗi gửi gần nhất</h2>
+          <p className="mt-1 text-muted">
+            {fDateTime(status.data.lastError.at)} · chat <code>{status.data.lastError.chatId}</code>: {status.data.lastError.message}
+          </p>
+          <p className="mt-1 text-xs text-muted">"chat not found" nghĩa là mã nhóm sai hoặc bot chưa được thêm vào nhóm. Xóa mã nhóm nếu không dùng.</p>
+        </section>
+      )}
       {tg.enabled && (
         <section className="card p-5">
           <h2 className="font-semibold text-ink">Gửi thử tới Telegram của bạn</h2>
