@@ -46,7 +46,7 @@ export function TaskDetailPage() {
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <StatusBadge status={t.status} rework={t.isRework} />
             <PriorityTag p={t.priority} />
-            <OrderStageBadge stage={t.orderStage} status={t.status} />
+            <OrderStageBadge stage={t.orderStage} status={t.status} draftInvoice={t.hasDraftInvoice} />
             {t.isOverdue && <span className="text-sm font-medium text-seal">Quá hạn {fRelative(t.dueAt).replace('trước', '')}</span>}
           </div>
         </header>
@@ -381,6 +381,7 @@ function DocumentsTab({ t }: { t: any }) {
   const upload = useUploader(t.id);
   const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [draftInvoice, setDraftInvoice] = useState(false);
   const canUpload: Record<Cat, boolean> = { ASSIGNMENT: t.can.uploadAssignment, EXECUTION: t.can.uploadExecution, ACCEPTANCE: t.can.uploadAcceptance };
   const reqs = (t.taskType.requiredDocuments as any[]) ?? [];
   const doUpload = async (cat: Cat, files: FileList | null, extra: Record<string, string> = {}) => {
@@ -388,7 +389,11 @@ function DocumentsTab({ t }: { t: any }) {
     setBusy(cat + (extra.documentId ?? (extra.parentId ? extra.parentId + ':sup' : '')));
     try {
       for (const f of Array.from(files)) await upload(f, cat, extra);
-      toast('Đã tải lên');
+      toast(extra.draftInvoice ? 'Đã tải lên hóa đơn nháp' : 'Đã tải lên');
+      if (extra.draftInvoice) {
+        setDraftInvoice(false);
+        qc.invalidateQueries({ queryKey: ['tasks'] });
+      }
       qc.invalidateQueries({ queryKey: ['task', t.id] });
     } catch (e: any) {
       toast(e.message, 'err');
@@ -420,10 +425,23 @@ function DocumentsTab({ t }: { t: any }) {
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-semibold text-ink">{CAT[cat]} <span className="text-sm font-normal text-muted">({list.length})</span></h3>
               {canUpload[cat] && (
-                <label className="btn-secondary min-h-9 cursor-pointer">
-                  {busy === cat ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải lên
-                  <input type="file" multiple className="sr-only" onChange={(e) => { doUpload(cat, e.target.files); e.target.value = ''; }} />
-                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  {cat === 'EXECUTION' && t.orderStage && (
+                    <label className="flex cursor-pointer items-center gap-1.5 text-sm text-lead">
+                      <input type="checkbox" className="size-4 accent-amber" checked={draftInvoice} onChange={(e) => setDraftInvoice(e.target.checked)} />
+                      Hóa đơn nháp
+                    </label>
+                  )}
+                  <label className="btn-secondary min-h-9 cursor-pointer">
+                    {busy === cat ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải lên
+                    <input
+                      type="file"
+                      multiple
+                      className="sr-only"
+                      onChange={(e) => { doUpload(cat, e.target.files, cat === 'EXECUTION' && draftInvoice ? { draftInvoice: 'true' } : {}); e.target.value = ''; }}
+                    />
+                  </label>
+                </div>
               )}
             </div>
             {catReqs.length > 0 && (
@@ -514,7 +532,10 @@ function DocRow({ d, t, canUpload, onPreview, onNewVersion, busy, onDeleted, chi
       <div className="flex flex-wrap items-center gap-2">
         {child ? <CornerDownRight className="size-4 text-muted" aria-hidden /> : <FileText className="size-5 text-muted" aria-hidden />}
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{d.title}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate font-medium">{d.title}</span>
+            {d.isDraftInvoice && <span className="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber ring-1 ring-inset ring-amber/40">Hóa đơn nháp</span>}
+          </span>
           <span className="text-xs text-muted">Phiên bản {cur.versionNo} · {cur.uploadedByName} · {fDateTime(cur.uploadedAt)} · {fSize(cur.sizeBytes)}{cur.locked && ' · đã nộp nghiệm thu'}</span>
         </span>
         <div className="flex gap-1">
@@ -745,7 +766,7 @@ function OrderCard({ t }: { t: any }) {
   const steps = [
     { label: 'Đang sản xuất', meta: null as string | null },
     { label: ready ? 'Sản xuất xong, chưa chuyển kế toán' : 'Hoàn thành sản xuất', meta: t.productionDoneAt ? `${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : ready ? `Duyệt ${fDateTime(t.completedAt)}` : null },
-    { label: 'Chờ xuất hóa đơn', meta: null },
+    { label: stage === 'AWAITING_INVOICE' && t.hasDraftInvoice ? 'Đã có hóa đơn nháp chờ ký' : 'Chờ xuất hóa đơn', meta: null },
     { label: 'Đã xuất hóa đơn', meta: t.invoicedAt ? `${fDate(t.invoicedAt)}${t.invoiceNo ? ` · Số ${t.invoiceNo}` : ''}${t.invoicedByName ? ` · ${t.invoicedByName}` : ''}` : null },
   ];
   const run = async (path: string, body: object, msg: string) => {
@@ -796,7 +817,7 @@ function OrderCard({ t }: { t: any }) {
         {can.handoverProduction && <button className="btn-primary" onClick={() => setDlg('handover')}><Send className="size-4" /> Sản xuất xong, chuyển kế toán</button>}
         {can.invoice && <button className="btn-success" onClick={() => { setInvoiceNo(''); setInvoiceDate(new Date().toISOString().slice(0, 10)); setErr(null); setDlg('invoice'); }}><FileText className="size-4" /> Xác nhận đã xuất hóa đơn</button>}
         {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác xuất hóa đơn</button>}
-        {stage === 'AWAITING_INVOICE' && !can.invoice && <p className="text-center text-xs text-muted">Đã chuyển phòng kế toán, đang chờ xuất hóa đơn.</p>}
+        {stage === 'AWAITING_INVOICE' && !can.invoice && <p className="text-center text-xs text-muted">{t.hasDraftInvoice ? 'Kế toán đã tải hóa đơn nháp, đang chờ ký.' : 'Đã chuyển phòng kế toán, đang chờ xuất hóa đơn.'}</p>}
       </div>
       <Modal
         open={dlg === 'handover'}

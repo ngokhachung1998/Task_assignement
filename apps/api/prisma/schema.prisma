@@ -678,12 +678,15 @@ model Document {
   versions         DocumentVersion[] @relation("Versions")
   /// Hồ sơ bổ sung nằm dưới một tài liệu gốc (một cấp)
   parentId         String?           @map("parent_id") @db.Uuid
+  /// Đơn hàng: tài liệu thực hiện là hóa đơn nháp chờ ký
+  isDraftInvoice   Boolean           @default(false) @map("is_draft_invoice")
   parent           Document?         @relation("Supplements", fields: [parentId], references: [id])
   supplements      Document[]        @relation("Supplements")
   comments         TaskComment[]
 
   @@index([taskId])
   @@index([parentId])
+  @@index([taskId, isDraftInvoice])
   @@map("documents")
 }
 

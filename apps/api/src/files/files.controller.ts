@@ -1,7 +1,7 @@
 import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { DocumentCategory } from '@prisma/client';
-import { IsEnum, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID, MaxLength, IsIn } from 'class-validator';
 import type { Response } from 'express';
 import { createReadStream } from 'fs';
 import { diskStorage } from 'multer';
@@ -18,6 +18,8 @@ class UploadDto {
   /** Bổ sung hồ sơ nằm dưới tài liệu này */
   @IsOptional() @IsUUID() parentId?: string;
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
+  /** Đơn hàng: đánh dấu tài liệu thực hiện là hóa đơn nháp chờ ký ("true"/"1") */
+  @IsOptional() @IsIn(['true', 'false', '1', '0']) draftInvoice?: string;
 }
 
 @Controller()

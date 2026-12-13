@@ -40,6 +40,7 @@ const listInclude = {
   customer: { select: { id: true, code: true, name: true } },
   participants: { where: { role: { in: ['OWNER', 'COLLABORATOR'] } }, include: { user: { select: { id: true, fullName: true } } } },
   _count: { select: { children: true, comments: true, documents: true } },
+  documents: { where: { isDraftInvoice: true, deletedAt: null }, select: { id: true }, take: 1 },
 } satisfies Prisma.TaskInclude;
 
 @Injectable()
@@ -446,9 +447,9 @@ export class TasksService {
     return { ...paged(items.map((t) => this.decorateListItem(t)), total, q), typeCounts };
   }
 
-  decorateListItem<T extends { dueAt: Date; status: TaskStatus; completedAt: Date | null; internalNote?: string | null; approvalSteps?: unknown }>(t: T) {
-    const { internalNote, approvalSteps, ...rest } = t;
-    return { ...rest, isOverdue: OPEN_STATUSES.includes(t.status) && t.dueAt < new Date() };
+  decorateListItem<T extends { dueAt: Date; status: TaskStatus; completedAt: Date | null; internalNote?: string | null; approvalSteps?: unknown; documents?: unknown[] }>(t: T) {
+    const { internalNote, approvalSteps, documents, ...rest } = t;
+    return { ...rest, isOverdue: OPEN_STATUSES.includes(t.status) && t.dueAt < new Date(), ...(documents ? { hasDraftInvoice: documents.length > 0 } : {}) };
   }
 
   /** Công việc có tiến độ chậm: thời gian đã trôi qua vượt tiến độ hơn 30 điểm phần trăm */
@@ -480,6 +481,7 @@ export class TasksService {
           select: { id: true, code: true, title: true, status: true, progressPercent: true, dueAt: true, participants: { where: { role: 'OWNER' }, include: { user: { select: { id: true, fullName: true } } } } },
         },
         submissions: { orderBy: { submissionNo: 'desc' }, include: { decisions: { orderBy: { decidedAt: 'asc' } }, attachments: { select: { id: true, originalName: true, documentId: true } } } },
+        documents: { where: { isDraftInvoice: true, deletedAt: null }, select: { id: true }, take: 1 },
       },
     });
     const steps = (t.approvalSteps as unknown as ApprovalStepSnapshot[]) ?? [];
@@ -488,9 +490,10 @@ export class TasksService {
     ];
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
     const targetNames = await this.targetNames(t.targets);
-    const { internalNote, ...rest } = t;
+    const { internalNote, documents, ...rest } = t;
     return {
       ...rest,
+      hasDraftInvoice: documents.length > 0,
       internalNote: acc.can.seeInternalNote ? internalNote : undefined,
       isOverdue: OPEN_STATUSES.includes(t.status) && t.dueAt < new Date(),
       approvalSteps: steps.map((s) => ({ ...s, approverName: names.get(s.approverId) })),

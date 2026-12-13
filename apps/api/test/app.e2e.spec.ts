@@ -808,6 +808,39 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect((await up('nv.linh')).status).toBe(404);
   });
 
+  it('kế toán tải hóa đơn nháp: đơn hiện "Đã có hóa đơn nháp chờ ký" nhưng vẫn trong Chờ xuất hóa đơn', async () => {
+    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV hóa đơn nháp', customerId: htv }));
+    const id = r.body.id;
+    const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF');
+    const up = (user: string, fields: Record<string, string>, taskId = id) => {
+      let q = request(http).post(`/api/v1/tasks/${taskId}/documents`).set('Authorization', `Bearer ${tokens[user]}`);
+      for (const [k, v] of Object.entries(fields)) q = q.field(k, v);
+      return q.attach('file', pdf, 'hoa-don-nhap.pdf');
+    };
+    await as('nv.nam').post(`/tasks/${id}/order/handover`).expect(200);
+    expect((await as('nv.lan').get(`/tasks/${id}`)).body.hasDraftInvoice).toBe(false);
+    // chỉ tài liệu thực hiện của đơn hàng mới đánh dấu được
+    expect((await up('tp.kinhdoanh', { category: 'ASSIGNMENT', draftInvoice: 'true' })).status).toBe(400);
+    const plain = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc thường có hóa đơn' }));
+    expect((await up('tp.kinhdoanh', { category: 'ASSIGNMENT', draftInvoice: 'true' }, plain.body.id)).status).toBe(400);
+
+    const d = await up('nv.lan', { category: 'EXECUTION', draftInvoice: 'true' });
+    expect(d.status).toBe(201);
+    const docs = await as('nv.lan').get(`/tasks/${id}/documents`);
+    expect(docs.body.find((x: any) => x.id === d.body.documentId).isDraftInvoice).toBe(true);
+    const t = await as('nv.lan').get(`/tasks/${id}`);
+    expect(t.body.hasDraftInvoice).toBe(true);
+    expect(t.body.orderStage).toBe('AWAITING_INVOICE');
+    const inbox = await as('nv.lan').get('/tasks?view=invoice');
+    const item = inbox.body.items.find((x: any) => x.id === id);
+    expect(item.hasDraftInvoice).toBe(true);
+    const n = await prisma.notification.findFirst({ where: { taskId: id, recipientId: ids['tp.kinhdoanh'], title: { contains: 'hóa đơn nháp' } } });
+    expect(n).toBeTruthy();
+    // xóa hóa đơn nháp thì quay về Chờ xuất hóa đơn
+    expect((await as('nv.lan').del(`/documents/${d.body.documentId}`)).status).toBeLessThan(300);
+    expect((await as('nv.lan').get(`/tasks/${id}`)).body.hasDraftInvoice).toBe(false);
+  });
+
   it('gợi ý khách hàng cho việc cũ theo tên và gán hàng loạt', async () => {
     const a = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng TTO đặt 05/12/2026' }));
     const b = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng công ty CT 12/12/2026' }));
