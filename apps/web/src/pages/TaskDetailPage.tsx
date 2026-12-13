@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { ShareTaskDialog } from '../components/ShareTaskDialog';
 import { Avatar, CustomerTag, Empty, ErrorBox, Field, Modal, OrderStageBadge, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
 import { api, downloadFile } from '../lib/api';
+import { OfficePreview, officeKind, type OfficeKind } from '../components/OfficePreview';
 import { useAuth } from '../lib/auth';
 import { ACTION_LABEL, fDate, fDateTime, fRelative, fSize, STATUS } from '../lib/format';
 import type { TaskStatus, UserLite } from '../lib/types';
@@ -378,7 +379,7 @@ function DocumentsTab({ t }: { t: any }) {
   const comments = useQuery({ queryKey: ['comments', t.id], queryFn: () => api.get(`/tasks/${t.id}/comments`), refetchInterval: 30000 });
   const settings = useQuery({ queryKey: ['file-settings'], queryFn: () => api.get('/settings/files'), staleTime: 300000 });
   const upload = useUploader(t.id);
-  const [preview, setPreview] = useState<{ url: string; name: string; mime: string } | null>(null);
+  const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const canUpload: Record<Cat, boolean> = { ASSIGNMENT: t.can.uploadAssignment, EXECUTION: t.can.uploadExecution, ACCEPTANCE: t.can.uploadAcceptance };
   const reqs = (t.taskType.requiredDocuments as any[]) ?? [];
@@ -396,8 +397,12 @@ function DocumentsTab({ t }: { t: any }) {
     }
   };
   const openPreview = async (v: any) => {
-    const blob = await api.blob(`/documents/versions/${v.id}/download?inline=1`);
-    setPreview({ url: URL.createObjectURL(blob), name: v.originalName, mime: blob.type });
+    try {
+      const blob = await api.blob(`/documents/versions/${v.id}/download?inline=1`);
+      setPreview({ id: v.id, url: URL.createObjectURL(blob), name: v.originalName, mime: blob.type, blob, office: officeKind(v.originalName) });
+    } catch (e: any) {
+      toast(e.message, 'err');
+    }
   };
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
   if (docs.isLoading) return <Spinner />;
@@ -464,8 +469,15 @@ function DocumentsTab({ t }: { t: any }) {
           </section>
         );
       })}
-      <Modal open={!!preview} onClose={() => setPreview(null)} title={preview?.name ?? ''} wide>
-        {preview && (preview.mime.startsWith('image/') ? <img src={preview.url} alt={preview.name} className="mx-auto max-h-[70vh]" /> : <iframe src={preview.url} title={preview.name} className="h-[70vh] w-full rounded border border-line" />)}
+      <Modal
+        open={!!preview}
+        onClose={() => setPreview(null)}
+        title={preview?.name ?? ''}
+        wide
+        xl={!!preview?.office}
+        footer={preview?.office ? <button className="btn-secondary" onClick={() => downloadFile(`/documents/versions/${preview.id}/download`, preview.name)}><Download className="size-4" /> Tải xuống</button> : undefined}
+      >
+        {preview && (preview.office ? <OfficePreview blob={preview.blob} kind={preview.office} /> : preview.mime.startsWith('image/') ? <img src={preview.url} alt={preview.name} className="mx-auto max-h-[70vh]" /> : <iframe src={preview.url} title={preview.name} className="h-[70vh] w-full rounded border border-line" />)}
       </Modal>
     </div>
   );
