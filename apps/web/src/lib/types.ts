@@ -40,6 +40,8 @@ export interface TaskListItem {
   assigner: { id: string; fullName: string };
   customer: CustomerLite | null;
   orderStage: OrderStage | null;
+  /** Đã có hóa đơn nháp chờ ký (vẫn thuộc Chờ xuất hóa đơn) */
+  hasDraftInvoice?: boolean;
   participants: { userId: string; role: string; user: { id: string; fullName: string } }[];
   _count: { children: number; comments: number; documents: number };
 }

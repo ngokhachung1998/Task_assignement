@@ -207,7 +207,7 @@ export function TaskListPage() {
                             {t.customer ? (
                               <div className="space-y-1">
                                 <CustomerTag c={t.customer} full />
-                                <div><OrderStageBadge stage={t.orderStage} status={t.status} /></div>
+                                <div><OrderStageBadge stage={t.orderStage} status={t.status} draftInvoice={t.hasDraftInvoice} /></div>
                               </div>
                             ) : <span className="text-xs text-muted">—</span>}
                           </td>
@@ -230,7 +230,7 @@ export function TaskListPage() {
               {q.data.items.map((t) => (
                 <li key={t.id} className="border-t border-line first:border-t-0">
                   <Link to={`/tasks/${t.id}`} className="block px-4 py-3 active:bg-ink-50">
-                    {t.customer && <div className="mb-1 flex flex-wrap items-center gap-2"><CustomerTag c={t.customer} full /><OrderStageBadge stage={t.orderStage} status={t.status} /></div>}
+                    {t.customer && <div className="mb-1 flex flex-wrap items-center gap-2"><CustomerTag c={t.customer} full /><OrderStageBadge stage={t.orderStage} status={t.status} draftInvoice={t.hasDraftInvoice} /></div>}
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium text-ink">{t.title}</span>
                       <PriorityTag p={t.priority} />

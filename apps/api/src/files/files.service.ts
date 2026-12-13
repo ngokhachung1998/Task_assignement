@@ -51,6 +51,7 @@ export interface UploadInput {
   requirementId?: string;
   parentId?: string;
   note?: string;
+  draftInvoice?: string;
 }
 
 @Injectable()
@@ -109,6 +110,9 @@ export class FilesService {
         (category === 'ACCEPTANCE' && acc.can.uploadAcceptance) ||
         (!!parent && acc.can.supplement);
       if (!allowed) throw forbidden('Bạn không có quyền tải lên loại tài liệu này ở trạng thái hiện tại');
+      const draftInvoice = input.draftInvoice === 'true' || input.draftInvoice === '1';
+      if (draftInvoice && (category !== 'EXECUTION' || !acc.task.orderStage || parent || doc))
+        throw badRequest('Chỉ đánh dấu hóa đơn nháp khi tải tài liệu thực hiện mới của đơn hàng');
       if (input.requirementId) {
         const req = await this.prisma.taskTypeRequiredDocument.findUnique({ where: { id: input.requirementId } });
         if (!req || req.taskTypeId !== acc.task.taskTypeId || req.category !== category) throw badRequest('Yêu cầu tài liệu không hợp lệ');
@@ -123,7 +127,7 @@ export class FilesService {
       const version = await this.prisma.$transaction(async (tx) => {
         if (!doc) {
           doc = await tx.document.create({
-            data: { taskId, category, title: input.title?.trim() || info.original, createdBy: user.id, requirementId: parent ? undefined : input.requirementId, parentId: parent?.id },
+            data: { taskId, category, title: input.title?.trim() || info.original, createdBy: user.id, requirementId: parent ? undefined : input.requirementId, parentId: parent?.id, isDraftInvoice: draftInvoice },
           });
         }
         const last = await tx.documentVersion.findFirst({ where: { documentId: doc.id }, orderBy: { versionNo: 'desc' } });
@@ -142,11 +146,21 @@ export class FilesService {
         });
         await tx.document.update({ where: { id: doc.id }, data: { currentVersionId: v.id } });
         await this.audit.log(
-          { actorId: user.id, action: 'document.upload', entityType: 'document', entityId: doc.id, taskId, after: { name: info.original, version: v.versionNo, category, size: file.size, sha256: sha, ...(parent ? { supplementOf: parent.title } : {}) }, meta },
+          { actorId: user.id, action: 'document.upload', entityType: 'document', entityId: doc.id, taskId, after: { name: info.original, version: v.versionNo, category, size: file.size, sha256: sha, ...(parent ? { supplementOf: parent.title } : {}), ...(draftInvoice ? { draftInvoice: true } : {}) }, meta },
           tx,
         );
         return v;
       });
+      if (draftInvoice) {
+        const rec = await this.prisma.taskParticipant.findMany({ where: { taskId, role: { in: ['OWNER', 'SUPERVISOR'] } }, select: { userId: true } });
+        await this.notifications.notify([acc.task.assignerId, ...rec.map((r) => r.userId)], {
+          type: 'TASK_STATUS_CHANGED',
+          title: `${acc.task.code} đã có hóa đơn nháp chờ ký`,
+          body: info.original,
+          taskId,
+          actorId: user.id,
+        });
+      }
       if (parent && version.versionNo === 1) {
         // Báo cho người tải tài liệu gốc và những người đã góp ý tài liệu đó
         const commenters = await this.prisma.taskComment.findMany({ where: { documentId: parent.id, deletedAt: null }, select: { userId: true } });
