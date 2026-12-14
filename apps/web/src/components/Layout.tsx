@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, BarChart3, Building2, Download, Receipt, Users, CalendarDays, CheckSquare, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
+  Bell, BarChart3, Building2, Download, Receipt, Users, CalendarDays, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -91,12 +91,11 @@ export function Layout() {
     { to: '/', group: 'Tổng quan', label: 'Dashboard', icon: LayoutDashboard, show: true },
     { to: '/notifications', group: 'Tổng quan', label: 'Thông báo', icon: Bell, show: true, badge: unread.data?.unread },
     { to: '/chat', group: 'Tổng quan', label: 'Tin nhắn', icon: MessageCircle, show: true, badge: chatUnread.data?.unread },
-    { to: '/tasks/my', group: 'Công việc', label: 'Công việc của tôi', icon: CheckSquare, show: true },
+    { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
     { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
     { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
     { to: '/tasks/approval', group: 'Công việc', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
     { to: '/invoices', group: 'Công việc', label: 'Hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total },
-    { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
     { to: '/customers', group: 'Công việc', label: 'Khách hàng', icon: Building2, show: can(PERM.TASK_CREATE, PERM.TASKTYPE_MANAGE) || me.isAccountant || isMgr },
     { to: '/calendar', group: 'Công việc', label: 'Lịch công việc', icon: CalendarDays, show: true },
     { to: '/org', group: 'Hệ thống', label: 'Phòng ban và nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
@@ -181,7 +180,7 @@ export function Layout() {
 
   const bottom = [
     { to: '/', label: 'Tổng quan', icon: LayoutDashboard },
-    { to: '/tasks/my', label: 'Việc của tôi', icon: ClipboardList },
+    { to: '/tasks/assigned', label: 'Được giao', icon: ClipboardList },
     { to: '/tasks/approval', label: 'Chờ duyệt', icon: Stamp, badge: approvals.data?.total },
     { to: '/chat', label: 'Tin nhắn', icon: MessageCircle, badge: chatUnread.data?.unread },
   ];

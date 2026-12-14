@@ -961,6 +961,23 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     await as('tp.ketoan').post(`/tasks/${orderId}/order/undo-invoice`, { reason: 'Đưa về trạng thái cho ca sau' }).expect(200);
   });
 
+  it('trang Công việc chia nhóm: Đang thực hiện → Chờ tiếp nhận → Chuyển phòng kế toán → Hoàn thành', async () => {
+    const r = await as('tp.kinhdoanh').get('/tasks?view=created&sort=group&withGroupCounts=1&pageSize=100');
+    expect(r.status).toBe(200);
+    const rank = (t: any) => (t.status === 'CANCELLED' ? 9 : t.status === 'TODO' ? 1 : t.status === 'COMPLETED' ? (t.orderStage === 'AWAITING_INVOICE' ? 2 : 3) : 0);
+    const ranks = r.body.items.map(rank);
+    expect(ranks).toEqual([...ranks].sort((a: number, b: number) => a - b));
+    expect(ranks).not.toContain(9);
+    const gc = r.body.groupCounts;
+    expect(gc.DOING + gc.TODO + gc.ACCOUNTING + gc.DONE).toBe(r.body.total);
+    expect(r.body.items.find((x: any) => x.id === orderId)).toBeTruthy();
+    const acc = await as('tp.kinhdoanh').get('/tasks?view=created&group=ACCOUNTING');
+    expect(acc.body.total).toBe(gc.ACCOUNTING);
+    expect(acc.body.items.every((x: any) => x.status === 'COMPLETED' && x.orderStage === 'AWAITING_INVOICE')).toBe(true);
+    const p2 = await as('tp.kinhdoanh').get('/tasks?view=created&sort=group&pageSize=2&page=2');
+    expect(p2.body.items.map((x: any) => x.id)).toEqual(r.body.items.slice(2, 4).map((x: any) => x.id));
+  });
+
   it('đề nghị làm hóa đơn sớm khi việc chưa xong; kế toán tải nháp sớm cũng đưa việc vào mục Hóa đơn', async () => {
     const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV 11/12/2026', customerId: htv }));
     expect((await as('nv.linh').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(404);

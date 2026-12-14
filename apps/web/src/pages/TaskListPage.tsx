@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Filter, MessageSquare, Paperclip, Plus, Search, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { Avatar, CustomerTag, Empty, ErrorBox, InvoiceStepBadge, PageHeader, Pagination, PriorityTag, Progress, Spinner, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
@@ -10,12 +10,33 @@ import { Customer, Paged, PERM, TaskListItem, TaskStatus } from '../lib/types';
 
 const VIEWS = {
   my: { title: 'Công việc của tôi', sub: 'Việc bạn đang chịu trách nhiệm hoặc phối hợp, chưa kết thúc' },
-  assigned: { title: 'Công việc được giao', sub: 'Tất cả công việc bạn được giao, kể cả đã hoàn thành' },
+  assigned: { title: 'Công việc được giao', sub: 'Việc bạn chịu trách nhiệm, phối hợp hoặc giám sát' },
   created: { title: 'Công việc tôi giao', sub: 'Công việc do bạn tạo và giao cho người khác' },
   approval: { title: 'Công việc chờ phê duyệt', sub: 'Kết quả đang chờ bạn kiểm tra và phê duyệt' },
   all: { title: 'Tất cả công việc', sub: 'Toàn bộ công việc trong phạm vi bạn được xem' },
 } as const;
 type View = keyof typeof VIEWS;
+/** Nhóm việc, xếp theo thứ tự ưu tiên hiển thị; mỗi việc thuộc đúng một nhóm */
+const GROUPS = [
+  { k: 'DOING', label: 'Đang thực hiện', hint: 'Gồm cả việc chờ duyệt, bị trả lại, tạm dừng' },
+  { k: 'TODO', label: 'Chờ tiếp nhận', hint: 'Đã giao, người thực hiện chưa tiếp nhận' },
+  { k: 'ACCOUNTING', label: 'Chuyển phòng kế toán', hint: 'Đã xong, phòng kế toán đang làm hóa đơn' },
+  { k: 'DONE', label: 'Hoàn thành', hint: 'Đã xong hẳn (đã xuất hoặc không cần hóa đơn)' },
+] as const;
+type GroupKey = (typeof GROUPS)[number]['k'] | 'CANCELLED';
+const groupOf = (t: TaskListItem): GroupKey =>
+  t.status === 'TODO' ? 'TODO'
+    : t.status === 'CANCELLED' ? 'CANCELLED'
+    : t.status === 'COMPLETED' ? (t.orderStage === 'AWAITING_INVOICE' ? 'ACCOUNTING' : 'DONE')
+    : 'DOING';
+const GROUP_LABEL: Record<GroupKey, string> = { DOING: 'Đang thực hiện', TODO: 'Chờ tiếp nhận', ACCOUNTING: 'Chuyển phòng kế toán', DONE: 'Hoàn thành', CANCELLED: 'Đã hủy' };
+
+/** Trạng thái: việc đã xong mà hóa đơn chưa xong hiện "Chuyển phòng kế toán" */
+function ListStatus({ t }: { t: TaskListItem }) {
+  if (groupOf(t) === 'ACCOUNTING')
+    return <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber"><span className="size-1.5 rounded-full bg-amber" aria-hidden />Chuyển phòng kế toán</span>;
+  return <StatusBadge status={t.status} rework={t.isRework} />;
+}
 export function useRefData() {
   const types = useQuery({ queryKey: ['task-types'], queryFn: () => api.get('/config/task-types'), staleTime: 300000 });
   const priorities = useQuery({ queryKey: ['priorities'], queryFn: () => api.get('/config/priorities'), staleTime: 300000 });
@@ -53,10 +74,13 @@ export function TaskListPage() {
     overdue: sp.get('overdue') ?? undefined,
     dueSoon: sp.get('dueSoon') ?? undefined,
     rework: sp.get('rework') ?? undefined,
+    group: v !== 'approval' ? sp.get('group') ?? undefined : undefined,
+    withGroupCounts: v !== 'approval' ? '1' : undefined,
     withTypeCounts: '1',
-    sort: sp.get('sort') ?? (v === 'my' || v === 'approval' ? 'dueAt' : '-createdAt'),
+    sort: sp.get('sort') ?? (v === 'approval' ? 'dueAt' : 'group'),
   };
-  const q = useQuery({ queryKey: ['tasks', params], queryFn: () => api.get<Paged<TaskListItem> & { typeCounts?: { taskTypeId: string; count: number }[] }>('/tasks', params), placeholderData: keepPreviousData });
+  const grouped = params.sort === 'group';
+  const q = useQuery({ queryKey: ['tasks', params], queryFn: () => api.get<Paged<TaskListItem> & { typeCounts?: { taskTypeId: string; count: number }[]; groupCounts?: Record<string, number> }>('/tasks', params), placeholderData: keepPreviousData });
 
   const set = (k: string, val?: string) => {
     const n = new URLSearchParams(sp);
@@ -82,6 +106,22 @@ export function TaskListPage() {
           ? <Link to={`/tasks/new?customerId=${selectedCustomer.id}`} className="btn-primary"><Plus className="size-4" /> Tạo đơn hàng {selectedCustomer.code}</Link>
           : <Link to="/tasks/new" className="btn-primary"><Plus className="size-4" /> Giao việc mới</Link>)}
       />
+      {v !== 'approval' && (
+        <nav className="-mb-px mb-3 flex gap-1 overflow-x-auto border-b border-line" aria-label="Nhóm công việc">
+          {[{ k: '', label: 'Tất cả', hint: 'Xếp theo: Đang thực hiện → Chờ tiếp nhận → Chuyển phòng kế toán → Hoàn thành' }, ...GROUPS].map((g) => {
+            const on = (sp.get('group') ?? '') === g.k;
+            const gc = q.data?.groupCounts;
+            const n = gc ? (g.k ? gc[g.k] ?? 0 : GROUPS.reduce((a, x) => a + (gc[x.k] ?? 0), 0) + (gc.CANCELLED ?? 0)) : undefined;
+            return (
+              <button key={g.k || 'all'} type="button" title={g.hint} aria-pressed={on} onClick={() => set('group', g.k || undefined)}
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors cursor-pointer ${on ? 'border-ink font-semibold text-ink' : 'border-transparent text-muted hover:text-lead'}`}>
+                {g.label}
+                {n !== undefined && <span className={`min-w-6 rounded-full px-1.5 text-center text-xs font-semibold tabular ${on ? 'bg-ink text-white' : g.k === 'ACCOUNTING' && n > 0 ? 'bg-amber-50 text-amber' : 'bg-ink-50 text-ink'}`}>{n}</span>}
+              </button>
+            );
+          })}
+        </nav>
+      )}
       <div className="card">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <form className="relative min-w-56 flex-1" onSubmit={(e) => { e.preventDefault(); set('search', search.trim() || undefined); }}>
@@ -102,6 +142,7 @@ export function TaskListPage() {
             <Filter className="size-4" /> Bộ lọc {activeFilters.length > 0 && <span className="rounded-full bg-ink px-1.5 text-xs text-white">{activeFilters.length}</span>}
           </button>
           <select className="input w-auto" value={params.sort} onChange={(e) => set('sort', e.target.value)} aria-label="Sắp xếp">
+            {v !== 'approval' && <option value="group">Theo nhóm (mặc định)</option>}
             <option value="dueAt">Hạn gần nhất</option>
             <option value="-dueAt">Hạn xa nhất</option>
             <option value="-createdAt">Mới giao nhất</option>
@@ -184,11 +225,17 @@ export function TaskListPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {q.data.items.map((t) => {
+                  {q.data.items.map((t, i) => {
                     const owner = t.participants.find((p) => p.role === 'OWNER');
                     const others = t.participants.filter((p) => p.role !== 'OWNER').length;
+                    const g = groupOf(t);
+                    const head = grouped && !sp.get('group') && (i === 0 || groupOf(q.data!.items[i - 1]) !== g);
                     return (
-                      <tr key={t.id} className="hover:bg-ink-50/50 cursor-pointer" onClick={() => nav(`/tasks/${t.id}`)}>
+                      <Fragment key={t.id}>
+                      {head && (
+                        <tr className="bg-ink-50/60"><td colSpan={showCustomerCol ? 7 : 6} className="px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{GROUP_LABEL[g]}{q.data?.groupCounts?.[g] !== undefined && <span className="ml-1.5 font-normal normal-case">({q.data.groupCounts[g]})</span>}</td></tr>
+                      )}
+                      <tr className="hover:bg-ink-50/50 cursor-pointer" onClick={() => nav(`/tasks/${t.id}`)}>
                         <td className="td max-w-md">
                           <Link to={`/tasks/${t.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-ink hover:underline">{t.title}</Link>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
@@ -215,8 +262,9 @@ export function TaskListPage() {
                         <td className="td whitespace-nowrap text-muted">{t.assigner.fullName}</td>
                         <td className={`td whitespace-nowrap tabular ${t.isOverdue ? 'font-medium text-seal' : ''}`}>{fDue(t.dueAt)}{t.isOverdue && <div className="text-xs">Quá hạn</div>}</td>
                         <td className="td w-40"><Progress value={t.progressPercent} tone={t.status === 'COMPLETED' ? 'jade' : 'ink'} /></td>
-                        <td className="td"><StatusBadge status={t.status} rework={t.isRework} /></td>
+                        <td className="td"><ListStatus t={t} /></td>
                       </tr>
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -224,8 +272,9 @@ export function TaskListPage() {
             </div>
             {/* Thẻ trên điện thoại */}
             <ul className="md:hidden">
-              {q.data.items.map((t) => (
+              {q.data.items.map((t, i) => (
                 <li key={t.id} className="border-t border-line first:border-t-0">
+                  {grouped && !sp.get('group') && (i === 0 || groupOf(q.data!.items[i - 1]) !== groupOf(t)) && <div className="bg-ink-50/60 px-4 py-1.5 text-xs font-semibold uppercase tracking-wide text-muted">{GROUP_LABEL[groupOf(t)]}</div>}
                   <Link to={`/tasks/${t.id}`} className="block px-4 py-3 active:bg-ink-50">
                     {t.customer && <div className="mb-1 flex flex-wrap items-center gap-2"><CustomerTag c={t.customer} full /><InvoiceStepBadge t={t} /></div>}
                     <div className="flex items-start justify-between gap-2">
@@ -234,7 +283,7 @@ export function TaskListPage() {
                     </div>
                     <div className="mt-1 text-xs text-muted tabular">{t.code} · {t.participants.find((p) => p.role === 'OWNER')?.user.fullName}</div>
                     <div className="mt-2 flex items-center justify-between gap-2">
-                      <StatusBadge status={t.status} rework={t.isRework} />
+                      <ListStatus t={t} />
                       <span className={`text-sm tabular ${t.isOverdue ? 'font-medium text-seal' : 'text-muted'}`}>{fDue(t.dueAt)}</span>
                     </div>
                     <div className="mt-2"><Progress value={t.progressPercent} /></div>

@@ -145,8 +145,11 @@ export class TaskListQuery extends PageQuery {
   /** Lọc theo giai đoạn đơn hàng; READY = đã sản xuất xong, chưa chuyển kế toán; ORDER = mọi đơn hàng; NONE = không gắn khách hàng */
   @IsOptional() @IsIn(['PRODUCTION', 'READY', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
   /** Hóa đơn: NONE = chưa có nháp, PENDING = nháp chờ duyệt, APPROVED = nháp đã duyệt (sẵn sàng ký), HAS = có nháp */
-  /** Lọc nhanh theo trạng thái chung: DOING = đang làm, APPROVAL = chờ duyệt, INVOICE = đã xong chờ hóa đơn, DONE = hoàn thành hẳn */
   @IsOptional() @IsIn(['NONE', 'HAS', 'PENDING', 'APPROVED', 'REJECTED']) invoiceDraft?: 'NONE' | 'HAS' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  /** Nhóm trong trang Công việc: DOING đang thực hiện · TODO chờ tiếp nhận · ACCOUNTING đã xong, chờ phòng kế toán · DONE hoàn thành · CANCELLED đã hủy */
+  @IsOptional() @IsIn(['DOING', 'TODO', 'ACCOUNTING', 'DONE', 'CANCELLED']) group?: 'DOING' | 'TODO' | 'ACCOUNTING' | 'DONE' | 'CANCELLED';
+  /** Trả kèm số việc theo từng nhóm */
+  @IsOptional() @Transform(toBool) @IsBoolean() withGroupCounts?: boolean;
   @IsOptional() @IsDateString() dueFrom?: string;
   @IsOptional() @IsDateString() dueTo?: string;
   @IsOptional() @Transform(toBool) @IsBoolean() overdue?: boolean;
@@ -155,5 +158,5 @@ export class TaskListQuery extends PageQuery {
   @IsOptional() @Transform(toBool) @IsBoolean() slow?: boolean;
   /** Trả kèm số công việc theo từng loại (bỏ qua bộ lọc loại công việc) */
   @IsOptional() @Transform(toBool) @IsBoolean() withTypeCounts?: boolean;
-  @IsOptional() @IsIn(['dueAt', '-dueAt', 'createdAt', '-createdAt', 'priority', '-priority', 'code', '-code', 'progress', '-progress', 'handover', '-invoicedAt']) sort?: string;
+  @IsOptional() @IsIn(['dueAt', '-dueAt', 'createdAt', '-createdAt', 'priority', '-priority', 'code', '-code', 'progress', '-progress', 'handover', '-invoicedAt', 'group']) sort?: string;
 }
