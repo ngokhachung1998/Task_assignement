@@ -734,7 +734,7 @@ function HistoryTab({ t }: { t: any }) {
 
 // ---------------- Cột phải: hóa đơn ----------------
 /** Xem trước tài liệu (ảnh, PDF, Word/Excel) trong hộp thoại; dùng ở tab Tài liệu và ô Hóa đơn */
-function useDocPreview() {
+export function useDocPreview() {
   const toast = useToast();
   const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
   const openPreview = async (v: any) => {
