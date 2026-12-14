@@ -13,6 +13,7 @@ import { ChatPage } from './pages/ChatPage';
 import { CustomersPage } from './pages/CustomersPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
+import { InvoicesPage } from './pages/InvoicesPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { OrgPage } from './pages/org/OrgPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -78,6 +79,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="chat" element={<ChatPage />} />
                 <Route path="chat/:roomId" element={<ChatPage />} />
                 <Route path="calendar" element={<CalendarPage />} />
+                <Route path="invoices" element={<InvoicesPage />} />
                 <Route path="customers" element={<CustomersPage />} />
                 <Route path="org" element={<OrgPage />} />
                 <Route path="reports" element={<ReportsPage />} />
@@ -97,5 +99,8 @@ createRoot(document.getElementById('root')!).render(
 /** /tasks/my|assigned|created|approval|all là danh sách; còn lại là mã công việc */
 function TaskListPageOrDetail() {
   const { view } = useParams();
-  return ['my', 'assigned', 'created', 'approval', 'invoice', 'all'].includes(view ?? '') ? <TaskListPage /> : <TaskDetailPage />;
+  const loc = useLocation();
+  // Mục "Chờ xuất hóa đơn" cũ chuyển sang trang Hóa đơn
+  if (view === 'invoice') return <Navigate to={`/invoices${loc.search}`} replace />;
+  return ['my', 'assigned', 'created', 'approval', 'all'].includes(view ?? '') ? <TaskListPage /> : <TaskDetailPage />;
 }

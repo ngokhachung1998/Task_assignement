@@ -398,6 +398,10 @@ export class TasksService {
         break;
     }
     if (q.status?.length) and.push({ status: { in: q.status } });
+    if (q.phase === 'DOING') and.push({ status: { in: ['TODO', 'IN_PROGRESS', 'ON_HOLD'] } });
+    else if (q.phase === 'APPROVAL') and.push({ status: 'PENDING_APPROVAL' });
+    else if (q.phase === 'INVOICE') and.push({ status: 'COMPLETED', orderStage: 'AWAITING_INVOICE' });
+    else if (q.phase === 'DONE') and.push({ status: 'COMPLETED', OR: [{ orderStage: null }, { orderStage: { in: ['PRODUCTION', 'INVOICED'] } }] });
     if (q.priorityId) and.push({ priorityId: q.priorityId });
     if (q.departmentId) and.push({ departmentId: q.departmentId });
     if (q.assignerId) and.push({ assignerId: q.assignerId });
@@ -441,6 +445,9 @@ export class TasksService {
       '-code': { code: 'desc' },
       progress: { progressPercent: 'asc' },
       '-progress': { progressPercent: 'desc' },
+      // Mục Hóa đơn: việc chuyển sang lâu nhất lên đầu / hóa đơn mới xuất lên đầu
+      handover: { productionDoneAt: { sort: 'asc', nulls: 'last' } },
+      '-invoicedAt': { invoicedAt: { sort: 'desc', nulls: 'last' } },
     };
     // Đếm theo loại công việc với mọi bộ lọc khác (để hiện nhanh các loại kèm số lượng)
     const typeCounts = q.withTypeCounts

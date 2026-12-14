@@ -13,13 +13,28 @@ export const STATUS: Record<TaskStatus, { label: string; tone: string; dot: stri
 };
 /** Giai đoạn đơn hàng: sản xuất → kế toán xuất hóa đơn */
 export const ORDER_STAGE: Record<OrderStage, { label: string; tone: string }> = {
-  PRODUCTION: { label: 'Đang sản xuất', tone: 'bg-sky-50 text-sky ring-sky/20' },
-  AWAITING_INVOICE: { label: 'Chờ xuất hóa đơn', tone: 'bg-amber-50 text-amber ring-amber/25' },
+  PRODUCTION: { label: 'Đang làm', tone: 'bg-sky-50 text-sky ring-sky/20' },
+  AWAITING_INVOICE: { label: 'Chờ hóa đơn', tone: 'bg-amber-50 text-amber ring-amber/25' },
   INVOICED: { label: 'Đã xuất hóa đơn', tone: 'bg-jade-50 text-jade ring-jade/20' },
 };
-/** Chờ xuất hóa đơn nhưng kế toán đã tải hóa đơn nháp lên, đang chờ ký */
-export const ORDER_DRAFT_INVOICE = { label: 'Đã có hóa đơn nháp chờ ký', tone: 'bg-amber-50 text-amber ring-amber/50' };
-export const ORDER_READY = { label: 'Sản xuất xong, chưa chuyển kế toán', tone: 'bg-plum-50 text-plum ring-plum/20' };
+
+/** Các bước hóa đơn của một việc có khách hàng */
+export type InvoiceStep = 'NO_DRAFT' | 'PENDING' | 'READY' | 'DONE' | 'NOT_NEEDED';
+export const INVOICE_STEP: Record<InvoiceStep, { label: string; tone: string }> = {
+  NO_DRAFT: { label: 'Chờ hóa đơn nháp', tone: 'bg-amber-50 text-amber ring-amber/25' },
+  PENDING: { label: 'Chờ duyệt nháp', tone: 'bg-amber-50 text-amber ring-amber/50' },
+  READY: { label: 'Sẵn sàng ký', tone: 'bg-sky-50 text-sky ring-sky/25' },
+  DONE: { label: 'Đã xuất hóa đơn', tone: 'bg-jade-50 text-jade ring-jade/20' },
+  NOT_NEEDED: { label: 'Không cần hóa đơn', tone: 'bg-ink-50 text-muted ring-line' },
+};
+type InvoiceLike = { orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; noInvoice?: boolean };
+/** Bước hóa đơn hiện tại; null nếu việc chưa sang mục Hóa đơn */
+export function invoiceStep(t: InvoiceLike): InvoiceStep | null {
+  if (t.orderStage === 'INVOICED') return t.noInvoice ? 'NOT_NEEDED' : 'DONE';
+  if (t.orderStage !== 'AWAITING_INVOICE') return null;
+  if (!t.hasDraftInvoice) return 'NO_DRAFT';
+  return t.draftApprovedAt ? 'READY' : 'PENDING';
+}
 /** Tên đơn hàng theo mẫu "Đơn hàng HTV 10/12/2026" */
 export const orderTitle = (code: string, d = new Date()) => `Đơn hàng ${code} ${format(d, 'dd/MM/yyyy')}`;
 export const OPEN: TaskStatus[] = ['TODO', 'IN_PROGRESS', 'PENDING_APPROVAL', 'ON_HOLD'];
