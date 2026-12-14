@@ -15,7 +15,7 @@ import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
 
 interface NavSub { to: string; label: string; badge?: number; active: boolean }
-interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string; children?: NavSub[]; match?: (path: string) => boolean }
+interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string; children?: NavSub[] }
 
 export function Layout() {
   const { me, can, logout } = useAuth();
@@ -87,17 +87,21 @@ export function Layout() {
   if (!me) return null;
   const isMgr = me.isManager || can(PERM.TASK_VIEW_ALL);
   const showSettings = can(PERM.SETTINGS_MANAGE, PERM.TASKTYPE_MANAGE, PERM.ROLE_MANAGE, PERM.AUDIT_VIEW_ALL, PERM.BACKUP_MANAGE, PERM.USER_MANAGE);
-  // Menu gọn: các danh sách công việc và lịch nằm chung trang Công việc (có tab); thông báo xem ở chuông trên cùng
   const items: NavItem[] = [
-    { to: '/', group: '', label: 'Dashboard', icon: LayoutDashboard, show: true },
-    { to: '/tasks/my', group: '', label: 'Công việc', icon: CheckSquare, show: true, match: (p: string) => (p.startsWith('/tasks') && !p.startsWith('/tasks/approval')) || p.startsWith('/calendar') },
-    { to: '/chat', group: '', label: 'Tin nhắn', icon: MessageCircle, show: true, badge: chatUnread.data?.unread },
-    { to: '/tasks/approval', group: 'Cần xử lý', label: 'Chờ tôi duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
-    { to: '/invoices', group: 'Cần xử lý', label: 'Hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total },
-    { to: '/customers', group: 'Quản lý', label: 'Khách hàng', icon: Building2, show: can(PERM.TASK_CREATE, PERM.TASKTYPE_MANAGE) || me.isAccountant || isMgr },
-    { to: '/reports', group: 'Quản lý', label: 'Báo cáo', icon: BarChart3, show: true },
-    { to: '/org', group: 'Quản lý', label: 'Phòng ban, nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
-    { to: '/settings', group: 'Quản lý', label: 'Cấu hình', icon: Settings, show: showSettings },
+    { to: '/', group: 'Tổng quan', label: 'Dashboard', icon: LayoutDashboard, show: true },
+    { to: '/notifications', group: 'Tổng quan', label: 'Thông báo', icon: Bell, show: true, badge: unread.data?.unread },
+    { to: '/chat', group: 'Tổng quan', label: 'Tin nhắn', icon: MessageCircle, show: true, badge: chatUnread.data?.unread },
+    { to: '/tasks/my', group: 'Công việc', label: 'Công việc của tôi', icon: CheckSquare, show: true },
+    { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
+    { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
+    { to: '/tasks/approval', group: 'Công việc', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
+    { to: '/invoices', group: 'Công việc', label: 'Hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total },
+    { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
+    { to: '/customers', group: 'Công việc', label: 'Khách hàng', icon: Building2, show: can(PERM.TASK_CREATE, PERM.TASKTYPE_MANAGE) || me.isAccountant || isMgr },
+    { to: '/calendar', group: 'Công việc', label: 'Lịch công việc', icon: CalendarDays, show: true },
+    { to: '/org', group: 'Hệ thống', label: 'Phòng ban và nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
+    { to: '/reports', group: 'Hệ thống', label: 'Báo cáo thống kê', icon: BarChart3, show: true },
+    { to: '/settings', group: 'Hệ thống', label: 'Cấu hình hệ thống', icon: Settings, show: showSettings },
   ].filter((i) => i.show);
 
   const grouped = items.reduce<Record<string, NavItem[]>>((acc, i) => ((acc[i.group] ??= []).push(i), acc), {});
@@ -114,7 +118,7 @@ export function Layout() {
       <div className="flex-1 overflow-y-auto px-3 pb-4">
         {Object.entries(grouped).map(([g, list]) => (
           <div key={g} className="mb-3">
-            {g && <div className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">{g}</div>}
+            <div className="px-3 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-white/60">{g}</div>
             <ul className="space-y-0.5">
               {list.map((i) => (
                 <li key={i.to}>
@@ -124,7 +128,7 @@ export function Layout() {
                     className={({ isActive }) =>
                       clsx(
                         'relative flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150',
-                        (i.match ? i.match(loc.pathname) : isActive) && !i.children?.some((c) => c.active)
+                        isActive && !i.children?.some((c) => c.active)
                           ? 'bg-white/15 font-medium text-white before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:bg-white'
                           : 'text-white/75 hover:bg-white/8 hover:text-white',
                       )
@@ -177,7 +181,7 @@ export function Layout() {
 
   const bottom = [
     { to: '/', label: 'Tổng quan', icon: LayoutDashboard },
-    { to: '/tasks/my', label: 'Công việc', icon: ClipboardList },
+    { to: '/tasks/my', label: 'Việc của tôi', icon: ClipboardList },
     { to: '/tasks/approval', label: 'Chờ duyệt', icon: Stamp, badge: approvals.data?.total },
     { to: '/chat', label: 'Tin nhắn', icon: MessageCircle, badge: chatUnread.data?.unread },
   ];

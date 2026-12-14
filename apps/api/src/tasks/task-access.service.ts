@@ -49,6 +49,7 @@ export interface TaskCan {
   /** Đơn hàng: kế toán xác nhận đã xuất hóa đơn / hoàn tác */
   invoice: boolean;
   undoInvoice: boolean;
+  reportWrongInvoice: boolean;
 }
 
 export interface TaskAccess {
@@ -128,6 +129,8 @@ export class TaskAccessService {
       rejectDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftRejectedAt && draftReviewer,
       invoice: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && (isAccountant || editAny),
       undoInvoice: view && task.orderStage === 'INVOICED' && (isAccountant || editAny),
+      // Hóa đơn đã ký bị sai: người duyệt nháp hoặc kế toán báo để làm lại
+      reportWrongInvoice: view && task.orderStage === 'INVOICED' && !task.noInvoice && (draftReviewer || isAccountant || editAny),
     };
     return { task, isAssigner, isOwner, isCollaborator, isSupervisor, isApprover, isWatcher, isAccountant, manages, can };
   }

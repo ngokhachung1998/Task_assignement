@@ -938,6 +938,29 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(counts.body.find((c: any) => c.id === htv).orders.AWAITING_INVOICE).toBe(1);
   });
 
+  it('hóa đơn đã ký bị sai: người giao/chịu trách nhiệm báo, việc quay lại Cần sửa nháp để làm lại', async () => {
+    await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000124' }).expect(200);
+    expect((await as('nv.linh').post(`/tasks/${orderId}/order/report-wrong-invoice`, { reason: 'Sai đơn giá' })).status).toBe(404);
+    expect((await as('nv.nam').post(`/tasks/${orderId}/order/report-wrong-invoice`, {})).status).toBe(400);
+    const r = await as('nv.nam').post(`/tasks/${orderId}/order/report-wrong-invoice`, { reason: 'Sai đơn giá' });
+    expect(r.status).toBe(200);
+    expect(r.body.orderStage).toBe('AWAITING_INVOICE');
+    expect(r.body.invoiceNo).toBeNull();
+    expect(r.body.draftApprovedAt).toBeNull();
+    expect(r.body.draftRejectReason).toMatch(/0000124.*Sai đơn giá/);
+    expect(r.body.can.reportWrongInvoice).toBe(false);
+    const n = await prisma.notification.findFirst({ where: { taskId: orderId, recipientId: ids['nv.lan'], type: 'ORDER_DRAFT_REJECTED' }, orderBy: { createdAt: 'desc' } });
+    expect(n?.title).toMatch(/bị sai/);
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=REJECTED')).body.items.map((x: any) => x.id)).toContain(orderId);
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000125' })).status).toBe(400);
+    const draft = (await as('nv.lan').get(`/tasks/${orderId}/documents`)).body.find((x: any) => x.isDraftInvoice);
+    await upDoc('nv.lan', orderId, { category: 'EXECUTION', documentId: draft.id }).expect(201);
+    await as('tp.kinhdoanh').post(`/tasks/${orderId}/order/approve-draft`).expect(200);
+    const ok = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000125' });
+    expect(ok.body.invoiceNo).toBe('0000125');
+    await as('tp.ketoan').post(`/tasks/${orderId}/order/undo-invoice`, { reason: 'Đưa về trạng thái cho ca sau' }).expect(200);
+  });
+
   it('đề nghị làm hóa đơn sớm khi việc chưa xong; kế toán tải nháp sớm cũng đưa việc vào mục Hóa đơn', async () => {
     const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV 11/12/2026', customerId: htv }));
     expect((await as('nv.linh').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(404);

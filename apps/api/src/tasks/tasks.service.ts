@@ -23,8 +23,8 @@ export interface ApprovalStepSnapshot {
 }
 
 export const STATUS_LABEL: Record<TaskStatus, string> = {
-  TODO: 'Chờ tiếp nhận',
-  IN_PROGRESS: 'Đang làm',
+  TODO: 'Việc cần làm',
+  IN_PROGRESS: 'Đang thực hiện',
   PENDING_APPROVAL: 'Chờ phê duyệt',
   COMPLETED: 'Hoàn thành',
   REJECTED: 'Từ chối nghiệm thu',
@@ -398,10 +398,6 @@ export class TasksService {
         break;
     }
     if (q.status?.length) and.push({ status: { in: q.status } });
-    // Lọc nhanh 3 trạng thái: Chờ tiếp nhận · Đang làm (gồm chờ duyệt, bị trả lại, tạm dừng) · Hoàn thành
-    if (q.phase === 'TODO') and.push({ status: 'TODO' });
-    else if (q.phase === 'DOING') and.push({ status: { in: ['IN_PROGRESS', 'PENDING_APPROVAL', 'REJECTED', 'ON_HOLD'] } });
-    else if (q.phase === 'DONE') and.push({ status: 'COMPLETED' });
     if (q.priorityId) and.push({ priorityId: q.priorityId });
     if (q.departmentId) and.push({ departmentId: q.departmentId });
     if (q.assignerId) and.push({ assignerId: q.assignerId });

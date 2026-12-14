@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
+  AlertTriangle, ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -756,7 +756,7 @@ function InvoiceCard({ t }: { t: any }) {
   const toast = useToast();
   const upload = useUploader(t.id);
   const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`), enabled: !!t.hasDraftInvoice });
-  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none' | 'reject'>(null);
+  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none' | 'reject' | 'wrong'>(null);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -863,7 +863,7 @@ function InvoiceCard({ t }: { t: any }) {
       )}
       {step === 'REJECTED' && (
         <div className="mt-3 rounded-md border border-seal/30 bg-seal-50 px-3 py-2 text-sm text-seal" role="status">
-          <div className="font-medium">Yêu cầu sửa nháp · {t.draftRejectedByName}</div>
+          <div className="font-medium">Yêu cầu sửa · {t.draftRejectedByName}</div>
           <div className="text-lead">{t.draftRejectReason}</div>
           <div className="mt-0.5 text-xs text-muted">{fDateTime(t.draftRejectedAt)} · kế toán tải bản đã sửa để duyệt lại</div>
         </div>
@@ -895,6 +895,7 @@ function InvoiceCard({ t }: { t: any }) {
         )}
         {can.invoice && !t.hasDraftInvoice && <button className="btn-ghost" onClick={() => { setErr(null); setDlg('none'); }}>Không cần hóa đơn</button>}
         {can.handoverProduction && <button className="btn-secondary" onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị làm hóa đơn sớm</button>}
+        {can.reportWrongInvoice && <button className="btn-secondary text-seal" onClick={() => setDlg('wrong')}><AlertTriangle className="size-4" /> Báo hóa đơn sai</button>}
         {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác</button>}
         {step === 'NO_DRAFT' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán tải hóa đơn nháp.</p>}
         {step === 'REJECTED' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán sửa và tải bản nháp mới.</p>}
@@ -934,6 +935,7 @@ function InvoiceCard({ t }: { t: any }) {
         </div>
       </Modal>
       <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Yêu cầu sửa hóa đơn nháp" label="Sai ở đâu, cần sửa gì?" confirmLabel="Gửi kế toán" onConfirm={(r) => run('reject-draft', { reason: r }, 'Đã báo kế toán sửa hóa đơn nháp')} />
+      <ReasonDialog open={dlg === 'wrong'} onClose={() => setDlg(null)} title="Báo hóa đơn đã ký bị sai" label="Sai ở đâu? Việc sẽ quay lại mục Hóa đơn để kế toán làm hóa đơn điều chỉnh hoặc thay thế, duyệt lại rồi ký số mới." tone="danger" confirmLabel="Gửi kế toán" onConfirm={(r) => run('report-wrong-invoice', { reason: r }, 'Đã báo kế toán làm lại hóa đơn')} />
       <ReasonDialog open={dlg === 'undo'} onClose={() => setDlg(null)} title="Hoàn tác hóa đơn" label="Lý do" confirmLabel="Hoàn tác" onConfirm={(r) => run('undo-invoice', { reason: r }, 'Việc đã quay lại mục Hóa đơn')} />
     </section>
   );
@@ -1006,7 +1008,7 @@ function ActionsCard({ t, goTab }: { t: any; goTab: (k: TabKey) => void }) {
       <ReasonDialog open={dlg === 'approve'} onClose={() => setDlg(null)} title="Phê duyệt hoàn thành" label="Nhận xét (không bắt buộc)" required={false} tone="success" confirmLabel={t.currentApprovalStep < t.approvalSteps.length ? 'Duyệt và chuyển bước tiếp' : 'Phê duyệt hoàn thành'} onConfirm={(r) => act('approve', { comment: r || undefined }, 'Đã phê duyệt')}>
         {can.approveOnBehalf && <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber">Bạn đang phê duyệt thay người phê duyệt của bước này. Thao tác được ghi nhật ký.</p>}
       </ReasonDialog>
-      <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Từ chối nghiệm thu" label="Lý do từ chối, nội dung cần bổ sung" tone="danger" confirmLabel="Từ chối và trả về" onConfirm={(r) => act('reject', { reason: r }, 'Đã từ chối, công việc quay lại Đang làm')} />
+      <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Từ chối nghiệm thu" label="Lý do từ chối, nội dung cần bổ sung" tone="danger" confirmLabel="Từ chối và trả về" onConfirm={(r) => act('reject', { reason: r }, 'Đã từ chối, công việc quay lại Đang thực hiện')} />
       <ReasonDialog open={dlg === 'hold'} onClose={() => setDlg(null)} title="Tạm dừng công việc" label="Lý do tạm dừng" confirmLabel="Tạm dừng" onConfirm={(r) => act('hold', { reason: r }, 'Đã tạm dừng')} />
       <ResumeDialog open={dlg === 'resume'} onClose={() => setDlg(null)} onConfirm={(b) => act('resume', b, 'Đã tiếp tục công việc')} />
       <ReasonDialog open={dlg === 'cancel'} onClose={() => setDlg(null)} title="Hủy công việc" label="Lý do hủy" tone="danger" confirmLabel="Hủy công việc" onConfirm={(r) => act('cancel', { reason: r }, 'Đã hủy công việc')} />

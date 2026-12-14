@@ -6,7 +6,6 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { ErrorBox, PageHeader, Spinner, StatusBadge } from '../components/ui';
-import { TaskTabs } from './TaskListPage';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { fDateTime, STATUS } from '../lib/format';
@@ -51,8 +50,8 @@ export function CalendarPage() {
   return (
     <div>
       <PageHeader
-        title="Công việc"
-        subtitle="Lịch công việc theo ngày đến hạn"
+        title="Lịch công việc"
+        subtitle="Công việc theo ngày đến hạn"
         actions={
           canSeeTeam && (
             <div className="inline-flex rounded-md border border-line bg-white p-0.5" role="group" aria-label="Phạm vi">
@@ -62,7 +61,6 @@ export function CalendarPage() {
           )
         }
       />
-      <TaskTabs active="calendar" />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="card p-3 sm:p-4">
           <div className="mb-3 flex items-center justify-between">

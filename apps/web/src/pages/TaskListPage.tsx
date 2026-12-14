@@ -1,53 +1,21 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CalendarDays, Filter, List, MessageSquare, Paperclip, Plus, Search, X } from 'lucide-react';
+import { Filter, MessageSquare, Paperclip, Plus, Search, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import { Avatar, CustomerTag, Empty, ErrorBox, PageHeader, Pagination, PriorityTag, Progress, Spinner, TaskStatusCell } from '../components/ui';
+import { Avatar, CustomerTag, Empty, ErrorBox, InvoiceStepBadge, PageHeader, Pagination, PriorityTag, Progress, Spinner, StatusBadge } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { fDue } from '../lib/format';
-import { Customer, Paged, PERM, TaskListItem } from '../lib/types';
+import { fDue, STATUS } from '../lib/format';
+import { Customer, Paged, PERM, TaskListItem, TaskStatus } from '../lib/types';
 
 const VIEWS = {
-  my: { title: 'Công việc', tab: 'Đang làm', sub: 'Việc bạn đang chịu trách nhiệm hoặc phối hợp, chưa kết thúc' },
-  assigned: { title: 'Công việc', tab: 'Được giao', sub: 'Tất cả việc bạn được giao hoặc giám sát, kể cả đã hoàn thành' },
-  created: { title: 'Công việc', tab: 'Tôi giao', sub: 'Công việc do bạn tạo và giao cho người khác' },
-  all: { title: 'Công việc', tab: 'Tất cả', sub: 'Toàn bộ công việc trong phạm vi bạn được xem' },
-  approval: { title: 'Chờ tôi duyệt', tab: '', sub: 'Kết quả đang chờ bạn kiểm tra và phê duyệt' },
+  my: { title: 'Công việc của tôi', sub: 'Việc bạn đang chịu trách nhiệm hoặc phối hợp, chưa kết thúc' },
+  assigned: { title: 'Công việc được giao', sub: 'Tất cả công việc bạn được giao, kể cả đã hoàn thành' },
+  created: { title: 'Công việc tôi giao', sub: 'Công việc do bạn tạo và giao cho người khác' },
+  approval: { title: 'Công việc chờ phê duyệt', sub: 'Kết quả đang chờ bạn kiểm tra và phê duyệt' },
+  all: { title: 'Tất cả công việc', sub: 'Toàn bộ công việc trong phạm vi bạn được xem' },
 } as const;
 type View = keyof typeof VIEWS;
-/** Lọc nhanh theo trạng thái chung cho mọi loại việc */
-const PHASES = [
-  { k: '', label: 'Tất cả' },
-  { k: 'TODO', label: 'Chờ tiếp nhận' },
-  { k: 'DOING', label: 'Đang làm' },
-  { k: 'DONE', label: 'Hoàn thành' },
-] as const;
-
-/** Tab đầu trang Công việc và nút chuyển Danh sách / Lịch (dùng chung với trang Lịch) */
-export function TaskTabs({ active }: { active: View | 'calendar' }) {
-  const { can, me } = useAuth();
-  const isMgr = !!me && (me.isManager || can(PERM.TASK_VIEW_ALL));
-  const tabs = (['my', 'assigned', 'created', 'all'] as const).filter((k) => (k === 'created' ? can(PERM.TASK_CREATE) : k === 'all' ? isMgr : true));
-  const listView = active === 'calendar' ? 'my' : active;
-  return (
-    <div className="mb-4 flex flex-wrap items-end justify-between gap-3 border-b border-line">
-      <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="Nhóm công việc">
-        {active !== 'calendar' && tabs.map((k) => (
-          <Link key={k} to={`/tasks/${k}`} aria-current={active === k ? 'page' : undefined}
-            className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm transition-colors ${active === k ? 'border-ink font-semibold text-ink' : 'border-transparent text-muted hover:text-lead'}`}>
-            {VIEWS[k].tab}
-          </Link>
-        ))}
-      </nav>
-      <div className="mb-2 inline-flex overflow-hidden rounded-md border border-line bg-white text-sm" role="group" aria-label="Kiểu xem">
-        <Link to={`/tasks/${listView}`} className={`inline-flex items-center gap-1.5 px-3 py-1.5 ${active !== 'calendar' ? 'bg-ink text-white' : 'text-lead hover:bg-ink-50'}`}><List className="size-4" /> Danh sách</Link>
-        <Link to="/calendar" className={`inline-flex items-center gap-1.5 border-l border-line px-3 py-1.5 ${active === 'calendar' ? 'bg-ink text-white' : 'text-lead hover:bg-ink-50'}`}><CalendarDays className="size-4" /> Lịch</Link>
-      </div>
-    </div>
-  );
-}
-
 export function useRefData() {
   const types = useQuery({ queryKey: ['task-types'], queryFn: () => api.get('/config/task-types'), staleTime: 300000 });
   const priorities = useQuery({ queryKey: ['priorities'], queryFn: () => api.get('/config/priorities'), staleTime: 300000 });
@@ -77,7 +45,6 @@ export function TaskListPage() {
     pageSize: 20,
     search: sp.get('search') ?? undefined,
     status: sp.get('status') ?? undefined,
-    phase: sp.get('phase') ?? undefined,
     priorityId: sp.get('priorityId') ?? undefined,
     taskTypeId: sp.get('taskTypeId') ?? undefined,
     departmentId: sp.get('departmentId') ?? undefined,
@@ -98,7 +65,7 @@ export function TaskListPage() {
     if (k !== 'page') n.delete('page');
     setSp(n);
   };
-  const activeFilters = ['priorityId', 'departmentId', 'orderStage', 'overdue', 'dueSoon', 'rework'].filter((k) => sp.get(k));
+  const activeFilters = ['status', 'priorityId', 'departmentId', 'orderStage', 'overdue', 'dueSoon', 'rework'].filter((k) => sp.get(k));
   const customerList = customers.data ?? [];
   const showCustomerCol = customerList.length > 0;
   const countMap = new Map((q.data?.typeCounts ?? []).map((x) => [x.taskTypeId, x.count]));
@@ -115,26 +82,16 @@ export function TaskListPage() {
           ? <Link to={`/tasks/new?customerId=${selectedCustomer.id}`} className="btn-primary"><Plus className="size-4" /> Tạo đơn hàng {selectedCustomer.code}</Link>
           : <Link to="/tasks/new" className="btn-primary"><Plus className="size-4" /> Giao việc mới</Link>)}
       />
-      {v !== 'approval' && <TaskTabs active={v} />}
       <div className="card">
         <div className="flex flex-wrap items-center gap-2 border-b border-line p-3">
           <form className="relative min-w-56 flex-1" onSubmit={(e) => { e.preventDefault(); set('search', search.trim() || undefined); }}>
             <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
             <input className="input pl-9" placeholder="Tìm theo tên hoặc mã công việc" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Tìm kiếm" />
           </form>
-          {v !== 'approval' && (
-            <div className="inline-flex overflow-hidden rounded-md border border-line bg-white text-sm" role="group" aria-label="Lọc theo trạng thái">
-              {PHASES.filter((p) => v !== 'my' || p.k !== 'DONE').map((p) => {
-                const on = (sp.get('phase') ?? '') === p.k;
-                return (
-                  <button key={p.k} type="button" aria-pressed={on} onClick={() => set('phase', p.k || undefined)}
-                    className={`min-h-10 border-l border-line px-3 first:border-l-0 cursor-pointer ${on ? 'bg-ink font-medium text-white' : 'text-lead hover:bg-ink-50'}`}>
-                    {p.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+          <select className="input w-auto" value={sp.get('status') ?? ''} onChange={(e) => set('status', e.target.value || undefined)} aria-label="Lọc trạng thái">
+            <option value="">Mọi trạng thái</option>
+            {(Object.keys(STATUS) as TaskStatus[]).filter((s) => s !== 'REJECTED').map((s) => <option key={s} value={s}>{STATUS[s].label}</option>)}
+          </select>
           {showCustomerCol && (
             <select className={`input w-auto max-w-60 ${sp.get('customerId') ? 'border-ink text-ink' : ''}`} value={sp.get('customerId') ?? ''} onChange={(e) => set('customerId', e.target.value || undefined)} aria-label="Lọc theo khách hàng">
               <option value="">Mọi khách hàng</option>
@@ -181,11 +138,16 @@ export function TaskListPage() {
               <option value="">Mọi phòng ban</option>
               {ref.departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
-            <select className="input" value={sp.get('orderStage') ?? ''} onChange={(e) => set('orderStage', e.target.value || undefined)} aria-label="Khách hàng">
-              <option value="">Có hoặc không có khách hàng</option>
-              <option value="ORDER">Chỉ việc có khách hàng</option>
-              <option value="NONE">Việc không có khách hàng</option>
-            </select>
+            {(
+              <select className="input" value={sp.get('orderStage') ?? ''} onChange={(e) => set('orderStage', e.target.value || undefined)} aria-label="Giai đoạn đơn hàng">
+                <option value="">Mọi giai đoạn đơn hàng</option>
+                <option value="ORDER">Chỉ đơn hàng</option>
+                <option value="PRODUCTION">Đang làm</option>
+                <option value="AWAITING_INVOICE">Chờ hóa đơn</option>
+                <option value="INVOICED">Đã xuất hóa đơn</option>
+                <option value="NONE">Không phải đơn hàng</option>
+              </select>
+            )}
             <div className="flex flex-wrap items-center gap-3 text-sm">
               {[['overdue', 'Quá hạn'], ['dueSoon', 'Sắp đến hạn'], ['rework', 'Bị từ chối']].map(([k, l]) => (
                 <label key={k} className="flex items-center gap-1.5 cursor-pointer">
@@ -239,16 +201,21 @@ export function TaskListPage() {
                         </td>
                         {showCustomerCol && (
                           <td className="td max-w-56">
-                            {t.customer ? <CustomerTag c={t.customer} full /> : <span className="text-xs text-muted">—</span>}
+                            {t.customer ? (
+                              <div className="space-y-1">
+                                <CustomerTag c={t.customer} full />
+                                <div><InvoiceStepBadge t={t} /></div>
+                              </div>
+                            ) : <span className="text-xs text-muted">—</span>}
                           </td>
                         )}
                         <td className="td whitespace-nowrap">
                           {owner && <span className="flex items-center gap-2"><Avatar name={owner.user.fullName} userId={owner.userId} size="sm" />{owner.user.fullName}{others > 0 && <span className="text-xs text-muted">+{others}</span>}</span>}
                         </td>
                         <td className="td whitespace-nowrap text-muted">{t.assigner.fullName}</td>
-                        <td className={`td whitespace-nowrap tabular ${t.isOverdue ? 'font-medium text-seal' : ''}`}>{t.status === 'COMPLETED' || t.status === 'CANCELLED' ? <span className="text-muted">—</span> : fDue(t.dueAt)}{t.isOverdue && <div className="text-xs">Quá hạn</div>}</td>
+                        <td className={`td whitespace-nowrap tabular ${t.isOverdue ? 'font-medium text-seal' : ''}`}>{fDue(t.dueAt)}{t.isOverdue && <div className="text-xs">Quá hạn</div>}</td>
                         <td className="td w-40"><Progress value={t.progressPercent} tone={t.status === 'COMPLETED' ? 'jade' : 'ink'} /></td>
-                        <td className="td"><TaskStatusCell t={t} /></td>
+                        <td className="td"><StatusBadge status={t.status} rework={t.isRework} /></td>
                       </tr>
                     );
                   })}
@@ -260,14 +227,14 @@ export function TaskListPage() {
               {q.data.items.map((t) => (
                 <li key={t.id} className="border-t border-line first:border-t-0">
                   <Link to={`/tasks/${t.id}`} className="block px-4 py-3 active:bg-ink-50">
-                    {t.customer && <div className="mb-1"><CustomerTag c={t.customer} full /></div>}
+                    {t.customer && <div className="mb-1 flex flex-wrap items-center gap-2"><CustomerTag c={t.customer} full /><InvoiceStepBadge t={t} /></div>}
                     <div className="flex items-start justify-between gap-2">
                       <span className="font-medium text-ink">{t.title}</span>
                       <PriorityTag p={t.priority} />
                     </div>
                     <div className="mt-1 text-xs text-muted tabular">{t.code} · {t.participants.find((p) => p.role === 'OWNER')?.user.fullName}</div>
                     <div className="mt-2 flex items-center justify-between gap-2">
-                      <TaskStatusCell t={t} />
+                      <StatusBadge status={t.status} rework={t.isRework} />
                       <span className={`text-sm tabular ${t.isOverdue ? 'font-medium text-seal' : 'text-muted'}`}>{fDue(t.dueAt)}</span>
                     </div>
                     <div className="mt-2"><Progress value={t.progressPercent} /></div>

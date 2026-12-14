@@ -109,6 +109,10 @@ export class TasksController {
   rejectDraft(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
     return this.orders.rejectDraft(u, id, dto.reason, m);
   }
+  @Post(':id/order/report-wrong-invoice') @HttpCode(200)
+  reportWrongInvoice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.reportWrongInvoice(u, id, dto.reason, m);
+  }
   @Post(':id/order/no-invoice') @HttpCode(200)
   noInvoice(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
     return this.orders.markNoInvoice(u, id, m);

@@ -146,7 +146,6 @@ export class TaskListQuery extends PageQuery {
   @IsOptional() @IsIn(['PRODUCTION', 'READY', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
   /** Hóa đơn: NONE = chưa có nháp, PENDING = nháp chờ duyệt, APPROVED = nháp đã duyệt (sẵn sàng ký), HAS = có nháp */
   /** Lọc nhanh theo trạng thái chung: DOING = đang làm, APPROVAL = chờ duyệt, INVOICE = đã xong chờ hóa đơn, DONE = hoàn thành hẳn */
-  @IsOptional() @IsIn(['TODO', 'DOING', 'DONE']) phase?: 'TODO' | 'DOING' | 'DONE';
   @IsOptional() @IsIn(['NONE', 'HAS', 'PENDING', 'APPROVED', 'REJECTED']) invoiceDraft?: 'NONE' | 'HAS' | 'PENDING' | 'APPROVED' | 'REJECTED';
   @IsOptional() @IsDateString() dueFrom?: string;
   @IsOptional() @IsDateString() dueTo?: string;

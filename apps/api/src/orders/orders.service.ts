@@ -208,6 +208,39 @@ export class OrdersService {
     return this.tasks.get(user, taskId);
   }
 
+  /**
+   * Hóa đơn đã ký bị sai: đưa việc về mục Hóa đơn ở bước "Cần sửa nháp" để kế toán làm hóa đơn điều chỉnh/thay thế,
+   * duyệt lại rồi ký với số mới. Số hóa đơn cũ được giữ trong bình luận và nhật ký.
+   */
+  async reportWrongInvoice(user: AuthUser, taskId: string, reason: string, meta: RequestMeta) {
+    const t = await this.locked(user, taskId, async (tx, acc) => {
+      this.tasks.ensure(acc, 'reportWrongInvoice', 'Bạn không có quyền báo hóa đơn sai cho việc này');
+      const oldNo = acc.task.invoiceNo;
+      const why = `Hóa đơn${oldNo ? ` số ${oldNo}` : ''} bị sai: ${reason}`;
+      await tx.task.update({
+        where: { id: taskId },
+        data: {
+          orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null,
+          draftApprovedAt: null, draftApprovedBy: null, draftRejectedAt: new Date(), draftRejectedBy: user.id, draftRejectReason: why,
+          rowVersion: { increment: 1 },
+        },
+      });
+      await tx.taskComment.create({ data: { taskId, userId: user.id, content: `[Báo hóa đơn sai] ${why}` } });
+      await this.audit.log({ actorId: user.id, action: 'order.invoice_wrong', entityType: 'task', entityId: taskId, taskId, before: { stage: 'INVOICED', invoiceNo: oldNo }, after: { stage: 'AWAITING_INVOICE', reason }, meta }, tx);
+      return { ...acc.task, why };
+    });
+    const signers = await this.prisma.document.findMany({ where: { taskId, isDraftInvoice: true, deletedAt: null }, select: { createdBy: true } });
+    const rec = [...new Set([...(await this.scope.accountantUserIds()), ...signers.map((u) => u.createdBy)])].filter((id) => id !== user.id);
+    await this.notifications.notify(rec, {
+      type: 'ORDER_DRAFT_REJECTED',
+      title: `${t.code}: hóa đơn đã ký bị sai, cần làm lại`,
+      body: `${t.why} · ${user.fullName}`,
+      taskId,
+      actorId: user.id,
+    });
+    return this.tasks.get(user, taskId);
+  }
+
   /** Có bản nháp mới hoặc bản nháp bị xóa: bỏ trạng thái đã duyệt; tải nháp khi việc chưa xong thì đưa vào mục Hóa đơn */
   async onDraftChanged(tx: Tx, taskId: string, actorId: string, uploaded: boolean) {
     const t = await tx.task.findUniqueOrThrow({ where: { id: taskId }, select: { orderStage: true, draftApprovedAt: true, draftRejectedAt: true } });
