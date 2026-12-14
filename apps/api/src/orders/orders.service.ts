@@ -106,26 +106,12 @@ export class OrdersService {
       data: { orderStage: 'AWAITING_INVOICE', productionDoneAt: new Date(), productionDoneBy: actorId, rowVersion: { increment: 1 } },
     });
     if (!r.count) return false;
-    const added = await this.addAccountantsInTx(tx, taskId);
+    // Kế toán xem đơn qua mục Hóa đơn, không thêm làm người phối hợp (tránh nhận nhắc hạn của người làm)
     await this.audit.log(
-      {
-        actorId, action: 'order.handover', entityType: 'task', entityId: taskId, taskId,
-        before: { stage: 'PRODUCTION' }, after: { stage: 'AWAITING_INVOICE', auto, ...(added.length ? { addedCollaborators: added } : {}) }, meta,
-      },
+      { actorId, action: 'order.handover', entityType: 'task', entityId: taskId, taskId, before: { stage: 'PRODUCTION' }, after: { stage: 'AWAITING_INVOICE', auto }, meta },
       tx,
     );
     return true;
-  }
-
-  /** Thêm cả phòng kế toán làm người phối hợp để họ thấy đơn trong "Việc của tôi" và được báo khi có thay đổi */
-  private async addAccountantsInTx(tx: Tx, taskId: string) {
-    const ids = await this.scope.accountantUserIds();
-    if (!ids.length) return [];
-    const existing = await tx.taskParticipant.findMany({ where: { taskId, role: { in: ['OWNER', 'COLLABORATOR'] } }, select: { userId: true } });
-    const have = new Set(existing.map((p) => p.userId));
-    const add = ids.filter((id) => !have.has(id));
-    if (add.length) await tx.taskParticipant.createMany({ data: add.map((userId) => ({ taskId, userId, role: 'COLLABORATOR' as const })), skipDuplicates: true });
-    return add;
   }
 
   /** Báo cho kế toán (và người giao việc) rằng đơn hàng đã sản xuất xong, chờ xuất hóa đơn */
@@ -136,7 +122,7 @@ export class OrdersService {
     const customer = await this.customerLabel(t.customerId);
     await this.notifications.notify(accountants, {
       type: 'ORDER_HANDOVER',
-      title: `Đơn hàng ${t.code} sản xuất xong, chờ xuất hóa đơn`,
+      title: `${t.code} chờ làm hóa đơn`,
       body: `${t.title}${customer ? ` · Khách hàng: ${customer}` : ''}${actor ? ` · Chuyển bởi ${actor.fullName}` : ''}`,
       taskId,
       actorId: actor?.id ?? null,
@@ -155,14 +141,12 @@ export class OrdersService {
     const accountants = new Set(await this.scope.accountantUserIds());
     const rec = (await this.tasks.recipients(taskId, ['OWNER', 'COLLABORATOR', 'SUPERVISOR'], true)).filter((id) => !accountants.has(id));
     const t = await this.prisma.task.findUniqueOrThrow({ where: { id: taskId }, select: { code: true } });
-    await this.notifications.notify(rec, { type: 'TASK_STATUS_CHANGED', title: `${t.code} đã chuyển phòng kế toán xuất hóa đơn`, taskId, actorId: user.id });
+    await this.notifications.notify(rec, { type: 'TASK_STATUS_CHANGED', title: `${t.code} đã chuyển kế toán làm hóa đơn`, taskId, actorId: user.id });
     return this.tasks.get(user, taskId);
   }
 
   /** Gọi sau khi công việc được duyệt hoàn thành: tự chuyển kế toán nếu cấu hình bật */
   async autoHandoverOnComplete(taskId: string) {
-    const cfg = await this.settings.get('orders');
-    if (!cfg.autoHandoverOnComplete) return;
     const moved = await this.prisma.$transaction((tx) => this.handoverInTx(tx, taskId, null, undefined, true));
     if (moved) await this.notifyHandover(taskId, null);
   }
@@ -174,33 +158,136 @@ export class OrdersService {
       await this.audit.log({ actorId, action: 'order.back_to_production', entityType: 'task', entityId: taskId, taskId, before: { stage: 'AWAITING_INVOICE' }, after: { stage: 'PRODUCTION' }, meta }, tx);
   }
 
-  async markInvoiced(user: AuthUser, taskId: string, dto: { invoiceNo?: string; invoicedAt?: string }, meta: RequestMeta) {
+  private hasDraft(tx: Tx | PrismaService, taskId: string) {
+    return tx.document.count({ where: { taskId, isDraftInvoice: true, deletedAt: null } }).then((n) => n > 0);
+  }
+
+  /** Duyệt hóa đơn nháp: một người (người giao, người chịu trách nhiệm hoặc kế toán trưởng) là đủ */
+  async approveDraft(user: AuthUser, taskId: string, meta: RequestMeta) {
     const t = await this.locked(user, taskId, async (tx, acc) => {
-      this.tasks.ensure(acc, 'invoice', 'Chỉ phòng kế toán được xác nhận xuất hóa đơn cho đơn đang chờ');
-      const at = dto.invoicedAt ? new Date(dto.invoicedAt) : new Date();
-      if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86400_000) throw badRequest('Ngày xuất hóa đơn không hợp lệ');
-      await tx.task.update({
-        where: { id: taskId },
-        data: { orderStage: 'INVOICED', invoicedAt: at, invoicedBy: user.id, invoiceNo: dto.invoiceNo?.trim() || null, rowVersion: { increment: 1 } },
-      });
-      await this.audit.log({ actorId: user.id, action: 'order.invoiced', entityType: 'task', entityId: taskId, taskId, before: { stage: 'AWAITING_INVOICE' }, after: { stage: 'INVOICED', invoiceNo: dto.invoiceNo, invoicedAt: at }, meta }, tx);
+      this.tasks.ensure(acc, 'approveDraft', 'Bạn không có quyền duyệt hóa đơn nháp của việc này, hoặc bản nháp đã được duyệt');
+      if (!(await this.hasDraft(tx, taskId))) throw badRequest('Chưa có hóa đơn nháp để duyệt', 'NO_DRAFT_INVOICE');
+      await tx.task.update({ where: { id: taskId }, data: { draftApprovedAt: new Date(), draftApprovedBy: user.id, rowVersion: { increment: 1 } } });
+      await this.audit.log({ actorId: user.id, action: 'order.draft_approved', entityType: 'task', entityId: taskId, taskId, meta }, tx);
       return acc.task;
     });
-    const rec = await this.tasks.recipients(taskId, ['OWNER', 'SUPERVISOR'], true);
-    await this.notifications.notify(rec, {
-      type: 'ORDER_INVOICED',
-      title: `Đơn hàng ${t.code} đã xuất hóa đơn${dto.invoiceNo ? ` số ${dto.invoiceNo.trim()}` : ''}`,
-      body: t.title,
+    await this.notifications.notify(await this.scope.accountantUserIds(), {
+      type: 'ORDER_DRAFT_APPROVED',
+      title: `${t.code} đã duyệt hóa đơn nháp, có thể ký`,
+      body: `${t.title} · Duyệt bởi ${user.fullName}`,
       taskId,
       actorId: user.id,
     });
     return this.tasks.get(user, taskId);
   }
 
+  /** Có bản nháp mới hoặc bản nháp bị xóa: bỏ trạng thái đã duyệt; tải nháp khi việc chưa xong thì đưa vào mục Hóa đơn */
+  async onDraftChanged(tx: Tx, taskId: string, actorId: string, uploaded: boolean) {
+    const t = await tx.task.findUniqueOrThrow({ where: { id: taskId }, select: { orderStage: true, draftApprovedAt: true } });
+    if (t.draftApprovedAt) {
+      await tx.task.update({ where: { id: taskId }, data: { draftApprovedAt: null, draftApprovedBy: null } });
+      await this.audit.log({ actorId, action: 'order.draft_reset', entityType: 'task', entityId: taskId, taskId }, tx);
+    }
+    if (uploaded && t.orderStage === 'PRODUCTION') await this.handoverInTx(tx, taskId, actorId, undefined, false);
+  }
+
+  /** Báo người duyệt khi có hóa đơn nháp mới */
+  async notifyDraftUploaded(taskId: string, actorId: string, fileName: string) {
+    const t = await this.prisma.task.findUniqueOrThrow({ where: { id: taskId }, select: { code: true, assignerId: true, participants: { where: { role: 'OWNER' }, select: { userId: true } } } });
+    const chief = await this.scope.chiefAccountantId();
+    await this.notifications.notify([t.assignerId, ...t.participants.map((p) => p.userId), ...(chief ? [chief] : [])].filter((id) => id !== actorId), {
+      type: 'ORDER_DRAFT_UPLOADED',
+      title: `${t.code} có hóa đơn nháp cần duyệt`,
+      body: fileName,
+      taskId,
+      actorId,
+    });
+  }
+
+  private async invoiceInTx(tx: Tx, user: AuthUser, acc: Awaited<ReturnType<TaskAccessService['load']>>, data: { invoiceNo: string | null; invoicedAt: Date; noInvoice: boolean }, meta: RequestMeta) {
+    const taskId = acc.task.id;
+    await tx.task.update({
+      where: { id: taskId },
+      data: { orderStage: 'INVOICED', invoicedAt: data.invoicedAt, invoicedBy: user.id, invoiceNo: data.invoiceNo, noInvoice: data.noInvoice, rowVersion: { increment: 1 } },
+    });
+    await this.audit.log(
+      { actorId: user.id, action: data.noInvoice ? 'order.no_invoice' : 'order.invoiced', entityType: 'task', entityId: taskId, taskId, before: { stage: 'AWAITING_INVOICE' }, after: { stage: 'INVOICED', invoiceNo: data.invoiceNo, invoicedAt: data.invoicedAt }, meta },
+      tx,
+    );
+  }
+
+  private parseInvoiceDate(s?: string) {
+    const at = s ? new Date(s) : new Date();
+    if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 86400_000) throw badRequest('Ngày xuất hóa đơn không hợp lệ');
+    return at;
+  }
+
+  private async notifyInvoiced(user: AuthUser, tasks: { id: string; code: string; title: string }[], invoiceNo: string | null, noInvoice: boolean) {
+    for (const t of tasks) {
+      const rec = await this.tasks.recipients(t.id, ['OWNER', 'SUPERVISOR'], true);
+      await this.notifications.notify(rec, {
+        type: 'ORDER_INVOICED',
+        title: noInvoice ? `${t.code} không cần xuất hóa đơn` : `${t.code} đã xuất hóa đơn${invoiceNo ? ` số ${invoiceNo}` : ''}`,
+        body: t.title,
+        taskId: t.id,
+        actorId: user.id,
+      });
+    }
+  }
+
+  async markInvoiced(user: AuthUser, taskId: string, dto: { invoiceNo?: string; invoicedAt?: string }, meta: RequestMeta) {
+    return this.invoiceBatch(user, { taskIds: [taskId], invoiceNo: dto.invoiceNo, invoicedAt: dto.invoicedAt }, meta).then(() => this.tasks.get(user, taskId));
+  }
+
+  /**
+   * Xuất một hóa đơn cho một hoặc nhiều việc cùng khách hàng. Cần ít nhất một hóa đơn nháp đã duyệt trong nhóm;
+   * việc nào có nháp chưa duyệt thì chặn lại.
+   */
+  async invoiceBatch(user: AuthUser, dto: { taskIds: string[]; invoiceNo?: string; invoicedAt?: string }, meta: RequestMeta) {
+    const ids = [...new Set(dto.taskIds)];
+    if (!ids.length) throw badRequest('Chưa chọn việc nào');
+    const invoiceNo = dto.invoiceNo?.trim() || null;
+    if (!invoiceNo) throw badRequest('Nhập số hóa đơn');
+    const at = this.parseInvoiceDate(dto.invoicedAt);
+    for (const id of ids) await this.tasks.assertExists(id);
+    const done = await this.prisma.$transaction(async (tx) => {
+      const accs: Awaited<ReturnType<TaskAccessService['load']>>[] = [];
+      for (const id of ids) {
+        await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${id}::uuid FOR UPDATE`;
+        const acc = await this.access.load(user, id, tx);
+        this.tasks.ensure(acc, 'invoice', `${acc.task.code}: chỉ phòng kế toán được xác nhận xuất hóa đơn cho việc đang chờ`);
+        accs.push(acc);
+      }
+      if (new Set(accs.map((a) => a.task.customerId)).size > 1) throw badRequest('Chỉ gộp một hóa đơn cho các việc của cùng một khách hàng');
+      let approved = 0;
+      for (const a of accs) {
+        const draft = await this.hasDraft(tx, a.task.id);
+        if (draft && !a.task.draftApprovedAt) throw badRequest(`${a.task.code} có hóa đơn nháp chưa được duyệt`, 'DRAFT_NOT_APPROVED');
+        if (draft) approved++;
+      }
+      if (!approved) throw badRequest('Cần có hóa đơn nháp đã được duyệt trước khi xác nhận xuất hóa đơn', 'DRAFT_NOT_APPROVED');
+      for (const a of accs) await this.invoiceInTx(tx, user, a, { invoiceNo, invoicedAt: at, noInvoice: false }, meta);
+      return accs.map((a) => a.task);
+    });
+    await this.notifyInvoiced(user, done, invoiceNo, false);
+    return { updated: done.length };
+  }
+
+  /** Việc không thu tiền (vd. bảo hành miễn phí): kế toán xác nhận không cần hóa đơn */
+  async markNoInvoice(user: AuthUser, taskId: string, meta: RequestMeta) {
+    const t = await this.locked(user, taskId, async (tx, acc) => {
+      this.tasks.ensure(acc, 'invoice', 'Chỉ phòng kế toán được xác nhận việc không cần hóa đơn');
+      await this.invoiceInTx(tx, user, acc, { invoiceNo: null, invoicedAt: new Date(), noInvoice: true }, meta);
+      return acc.task;
+    });
+    await this.notifyInvoiced(user, [t], null, true);
+    return this.tasks.get(user, taskId);
+  }
+
   async undoInvoice(user: AuthUser, taskId: string, reason: string, meta: RequestMeta) {
     await this.locked(user, taskId, async (tx, acc) => {
       this.tasks.ensure(acc, 'undoInvoice', 'Chỉ phòng kế toán được hoàn tác xuất hóa đơn');
-      await tx.task.update({ where: { id: taskId }, data: { orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null, rowVersion: { increment: 1 } } });
+      await tx.task.update({ where: { id: taskId }, data: { orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null, noInvoice: false, rowVersion: { increment: 1 } } });
       await this.audit.log({ actorId: user.id, action: 'order.undo_invoice', entityType: 'task', entityId: taskId, taskId, before: { stage: 'INVOICED', invoiceNo: acc.task.invoiceNo }, after: { stage: 'AWAITING_INVOICE', reason }, meta }, tx);
     });
     return this.tasks.get(user, taskId);
@@ -225,7 +312,7 @@ export class OrdersService {
       if (t.customerId === customerId) continue;
       const data: Prisma.TaskUncheckedUpdateInput = customerId
         ? { customerId, orderStage: t.orderStage ?? initialStage(t.status), rowVersion: { increment: 1 } }
-        : { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, rowVersion: { increment: 1 } };
+        : { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, rowVersion: { increment: 1 } };
       await this.prisma.$transaction(async (tx) => {
         await tx.task.update({ where: { id }, data });
         await this.audit.log({ actorId: user.id, action: 'order.customer', entityType: 'task', entityId: id, taskId: id, before: { customerId: t.customerId }, after: { customerId }, meta }, tx);

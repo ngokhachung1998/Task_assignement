@@ -37,7 +37,7 @@ const listInclude = {
   priority: true,
   department: { select: { id: true, name: true } },
   assigner: { select: { id: true, fullName: true } },
-  customer: { select: { id: true, code: true, name: true } },
+  customer: { select: { id: true, code: true, name: true, taxCode: true } },
   participants: { where: { role: { in: ['OWNER', 'COLLABORATOR'] } }, include: { user: { select: { id: true, fullName: true } } } },
   _count: { select: { children: true, comments: true, documents: true } },
   documents: { where: { isDraftInvoice: true, deletedAt: null }, select: { id: true }, take: 1 },
@@ -383,6 +383,12 @@ export class TasksService {
       case 'invoice':
         and.push({ orderStage: 'AWAITING_INVOICE', status: { not: 'CANCELLED' } });
         break;
+      case 'invoiced': {
+        // Hóa đơn đã xong trong tháng này
+        const start = new Date(now.getFullYear(), now.getMonth(), 1);
+        and.push({ orderStage: 'INVOICED', invoicedAt: { gte: start } });
+        break;
+      }
       case 'approval':
         and.push(
           user.permissions.has(P.TASK_APPROVE_ANY)
@@ -397,8 +403,12 @@ export class TasksService {
     if (q.assignerId) and.push({ assignerId: q.assignerId });
     if (q.customerId) and.push({ customerId: q.customerId });
     if (q.invoiceDraft) {
+      // NONE: chưa có nháp · PENDING: có nháp chờ duyệt · APPROVED: nháp đã duyệt, sẵn sàng ký · HAS: có nháp (cũ)
       const draft: Prisma.TaskWhereInput = { documents: { some: { isDraftInvoice: true, deletedAt: null } } };
-      and.push(q.invoiceDraft === 'HAS' ? draft : { NOT: draft });
+      if (q.invoiceDraft === 'NONE') and.push({ NOT: draft });
+      else if (q.invoiceDraft === 'HAS') and.push(draft);
+      else if (q.invoiceDraft === 'PENDING') and.push(draft, { draftApprovedAt: null });
+      else and.push(draft, { draftApprovedAt: { not: null } });
     }
     if (q.orderStage === 'ORDER') and.push({ customerId: { not: null } });
     else if (q.orderStage === 'NONE') and.push({ customerId: null });
@@ -490,7 +500,7 @@ export class TasksService {
     });
     const steps = (t.approvalSteps as unknown as ApprovalStepSnapshot[]) ?? [];
     const userIds = [
-      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : [])]),
+      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : []), ...(t.draftApprovedBy ? [t.draftApprovedBy] : [])]),
     ];
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
     const targetNames = await this.targetNames(t.targets);
@@ -504,6 +514,7 @@ export class TasksService {
       watchers: t.watchers.map((w) => ({ userId: w.userId, fullName: names.get(w.userId) })),
       productionDoneByName: t.productionDoneBy ? names.get(t.productionDoneBy) : t.productionDoneAt ? 'Tự động khi được duyệt' : undefined,
       invoicedByName: t.invoicedBy ? names.get(t.invoicedBy) : undefined,
+      draftApprovedByName: t.draftApprovedBy ? names.get(t.draftApprovedBy) : undefined,
       targets: t.targets.map((x) => ({ ...x, name: targetNames.get(x.targetId) })),
       submissions: t.submissions.map((s) => ({
         ...s,
@@ -578,7 +589,7 @@ export class TasksService {
         data.customerId = dto.customerId;
         if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
       } else {
-        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null });
+        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false });
       }
       changes.customerId = { from: before.customerId, to: dto.customerId };
     }

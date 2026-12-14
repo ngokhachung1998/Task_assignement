@@ -776,6 +776,13 @@ describe('Biểu tượng ứng dụng và thông báo đẩy', () => {
 });
 
 
+const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF');
+const upDoc = (user: string, taskId: string, fields: Record<string, string>, name = 'hoa-don-nhap.pdf') => {
+  let q = request(http).post(`/api/v1/tasks/${taskId}/documents`).set('Authorization', `Bearer ${tokens[user]}`);
+  for (const [k, v] of Object.entries(fields)) q = q.field(k, v);
+  return q.attach('file', pdf, name);
+};
+
 describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa đơn', () => {
   let htv: string;
   let orderId: string;
@@ -815,51 +822,78 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(tc.body.typeCounts).toEqual([{ taskTypeId: ids.THUONG_XUYEN, count: 1 }]);
     const s = await as('tp.kinhdoanh').get('/tasks?view=all&search=HTV');
     expect(s.body.items.some((x: any) => x.id === orderId)).toBe(true);
-    // kế toán chưa xem được khi đơn còn đang sản xuất
-    expect((await as('nv.lan').get(`/tasks/${orderId}`)).status).toBe(404);
+    // kế toán xem được mọi việc có khách hàng (để làm hóa đơn nháp sớm) nhưng chưa xác nhận hóa đơn được
+    const lan = await as('nv.lan').get(`/tasks/${orderId}`);
+    expect(lan.status).toBe(200);
+    expect(lan.body.can.invoice).toBe(false);
+    expect(lan.body.can.uploadDraftInvoice).toBe(true);
+    // việc không có khách hàng thì kế toán vẫn không thấy
+    const plain = await as('tp.kinhdoanh').get('/tasks?view=all&orderStage=NONE');
+    expect((await as('nv.lan').get(`/tasks/${plain.body.items[0].id}`)).status).toBe(404);
   });
 
-  it('mặc định duyệt hoàn thành không tự chuyển kế toán; người phụ trách tự chuyển', async () => {
-    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV gộp', customerId: htv }));
-    await as('nv.nam').post(`/tasks/${r.body.id}/accept`).expect(200);
-    await as('nv.nam').post(`/tasks/${r.body.id}/submit`, { summary: 'Xong' }).expect(200);
-    await as('tp.kinhdoanh').post(`/tasks/${r.body.id}/approve`, {}).expect(200);
-    const t = await as('tp.kinhdoanh').get(`/tasks/${r.body.id}`);
-    expect(t.body.status).toBe('COMPLETED');
-    expect(t.body.orderStage).toBe('PRODUCTION');
-    expect(t.body.can.handoverProduction).toBe(true);
-    expect(await prisma.notification.count({ where: { taskId: r.body.id, type: 'ORDER_HANDOVER' } })).toBe(0);
-    const ready = await as('tp.kinhdoanh').get('/tasks?view=all&orderStage=READY');
-    expect(ready.body.items.map((x: any) => x.id)).toEqual([r.body.id]);
-    await as('tp.kinhdoanh').post(`/tasks/${r.body.id}/order/handover`).expect(200);
-  });
-
-  it('bật tự chuyển: duyệt hoàn thành thì tự chuyển kế toán và báo cho phòng kế toán', async () => {
-    await as('admin').put('/settings/orders', { autoHandoverOnComplete: true }).expect(200);
+  it('duyệt hoàn thành thì luôn tự sang mục Hóa đơn và báo phòng kế toán', async () => {
     await as('nv.nam').post(`/tasks/${orderId}/accept`).expect(200);
     await as('nv.nam').post(`/tasks/${orderId}/submit`, { summary: 'Đã sản xuất xong' }).expect(200);
     const ok = await as('tp.kinhdoanh').post(`/tasks/${orderId}/approve`, {});
     expect(ok.status).toBe(200);
     const t = await as('tp.kinhdoanh').get(`/tasks/${orderId}`);
+    expect(t.body.status).toBe('COMPLETED');
     expect(t.body.orderStage).toBe('AWAITING_INVOICE');
     expect(t.body.productionDoneAt).toBeTruthy();
+    expect(t.body.can.handoverProduction).toBe(false);
     for (const u of ['nv.lan', 'tp.ketoan']) {
       const n = await prisma.notification.findFirst({ where: { recipientId: ids[u], taskId: orderId, type: 'ORDER_HANDOVER' } });
       expect(n).toBeTruthy();
     }
+    // kế toán không bị thêm làm người phối hợp (không nhận nhắc hạn của người làm)
+    expect(await prisma.taskParticipant.count({ where: { taskId: orderId, userId: { in: [ids['nv.lan'], ids['tp.ketoan']] } } })).toBe(0);
     const me = await as('nv.lan').get('/auth/me');
     expect(me.body.isAccountant).toBe(true);
     const inbox = await as('nv.lan').get('/tasks?view=invoice');
     expect(inbox.body.items.map((x: any) => x.id)).toContain(orderId);
-    await as('admin').put('/settings/orders', { autoHandoverOnComplete: false }).expect(200);
     const lan = await as('nv.lan').get(`/tasks/${orderId}`);
-    expect(lan.status).toBe(200);
     expect(lan.body.can.invoice).toBe(true);
     expect(lan.body.can.edit).toBe(false);
   });
 
-  it('chỉ kế toán xác nhận đã xuất hóa đơn; có thể hoàn tác', async () => {
+  it('hóa đơn nháp: kế toán tải lên, một người (giao / chịu trách nhiệm / kế toán trưởng) duyệt là đủ', async () => {
+    // chưa có nháp thì chưa xác nhận xuất hóa đơn được
+    const early = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' });
+    expect(early.status).toBe(400);
+    expect(early.body.code).toBe('DRAFT_NOT_APPROVED');
+    expect((await as('nv.nam').post(`/tasks/${orderId}/order/approve-draft`)).status).toBe(400);
+    // người ngoài kế toán không đánh dấu nháp được
+    expect((await upDoc('nv.nam', orderId, { category: 'EXECUTION', draftInvoice: 'true' })).status).toBe(403);
+    const d = await upDoc('nv.lan', orderId, { category: 'EXECUTION', draftInvoice: 'true' });
+    expect(d.status).toBe(201);
+    const n = await prisma.notification.findFirst({ where: { taskId: orderId, recipientId: ids['nv.nam'], type: 'ORDER_DRAFT_UPLOADED' } });
+    expect(n).toBeTruthy();
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=PENDING')).body.items.map((x: any) => x.id)).toContain(orderId);
+    // nháp chưa duyệt thì chưa ký được
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' })).status).toBe(400);
+    // kế toán thường không duyệt được, kế toán trưởng thì được
+    expect((await as('nv.lan').get(`/tasks/${orderId}`)).body.can.approveDraft).toBe(false);
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/approve-draft`)).status).toBe(403);
+    expect((await as('tp.ketoan').get(`/tasks/${orderId}`)).body.can.approveDraft).toBe(true);
+    const a = await as('nv.nam').post(`/tasks/${orderId}/order/approve-draft`);
+    expect(a.status).toBe(200);
+    expect(a.body.draftApprovedByName).toBe('Bùi Hoài Nam');
+    expect(a.body.can.approveDraft).toBe(false);
+    expect(await prisma.notification.count({ where: { taskId: orderId, recipientId: ids['nv.lan'], type: 'ORDER_DRAFT_APPROVED' } })).toBe(1);
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=APPROVED')).body.items.map((x: any) => x.id)).toContain(orderId);
+    // tải phiên bản nháp mới thì phải duyệt lại
+    expect((await upDoc('nv.lan', orderId, { category: 'EXECUTION', documentId: d.body.documentId })).status).toBe(201);
+    let t = await as('nv.lan').get(`/tasks/${orderId}`);
+    expect(t.body.draftApprovedAt).toBeNull();
+    await as('tp.ketoan').post(`/tasks/${orderId}/order/approve-draft`).expect(200);
+    t = await as('nv.lan').get(`/tasks/${orderId}`);
+    expect(t.body.draftApprovedByName).toBe('Hoàng Văn Cường');
+  });
+
+  it('chỉ kế toán xác nhận đã xuất hóa đơn (bắt buộc số hóa đơn); có thể hoàn tác', async () => {
     expect((await as('nv.nam').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' })).status).toBe(403);
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, {})).status).toBe(400);
     const r = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' });
     expect(r.status).toBe(200);
     expect(r.body.orderStage).toBe('INVOICED');
@@ -869,93 +903,97 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(n?.title).toMatch(/0000123/);
     const inbox = await as('nv.lan').get('/tasks?view=invoice');
     expect(inbox.body.items.map((x: any) => x.id)).not.toContain(orderId);
+    const done = await as('nv.lan').get('/tasks?view=invoiced');
+    expect(done.body.items.map((x: any) => x.id)).toContain(orderId);
     const u = await as('tp.ketoan').post(`/tasks/${orderId}/order/undo-invoice`, { reason: 'Nhập nhầm số' });
     expect(u.body.orderStage).toBe('AWAITING_INVOICE');
     expect(u.body.invoiceNo).toBeNull();
     const counts = await as('tp.kinhdoanh').get('/customers');
-    expect(counts.body.find((c: any) => c.id === htv).orders.AWAITING_INVOICE).toBe(2);
+    expect(counts.body.find((c: any) => c.id === htv).orders.AWAITING_INVOICE).toBe(1);
   });
 
-  it('chuyển kế toán bằng tay khi chưa qua phê duyệt', async () => {
+  it('đề nghị làm hóa đơn sớm khi việc chưa xong; kế toán tải nháp sớm cũng đưa việc vào mục Hóa đơn', async () => {
     const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV 11/12/2026', customerId: htv }));
-    expect((await as('nv.lan').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(404);
+    expect((await as('nv.linh').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(404);
     const h = await as('nv.nam').post(`/tasks/${r.body.id}/order/handover`);
     expect(h.status).toBe(200);
     expect(h.body.orderStage).toBe('AWAITING_INVOICE');
+    expect(h.body.status).toBe('TODO');
     expect(h.body.productionDoneByName).toBe('Bùi Hoài Nam');
     expect((await as('nv.nam').post(`/tasks/${r.body.id}/order/handover`)).status).toBe(403);
+
+    const r2 = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV nháp sớm', customerId: htv }));
+    expect((await upDoc('nv.lan', r2.body.id, { category: 'EXECUTION', draftInvoice: 'true' })).status).toBe(201);
+    const t = await as('nv.lan').get(`/tasks/${r2.body.id}`);
+    expect(t.body.orderStage).toBe('AWAITING_INVOICE');
+    expect(t.body.hasDraftInvoice).toBe(true);
+    expect(t.body.status).toBe('TODO');
+    // kế toán chưa đẩy được tài liệu thường khi việc chưa sang hóa đơn
+    const r3 = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV chưa chuyển', customerId: htv }));
+    expect((await upDoc('nv.lan', r3.body.id, { category: 'EXECUTION' }, 'chung-tu.pdf')).status).toBe(403);
+    expect((await upDoc('nv.lan', r3.body.id, { category: 'ASSIGNMENT', draftInvoice: 'true' })).status).toBe(403);
+    const p = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc thường có hóa đơn' }));
+    expect((await upDoc('tp.kinhdoanh', p.body.id, { category: 'EXECUTION', draftInvoice: 'true' })).status).toBe(403);
   });
 
-  it('sau khi chuyển kế toán, thành viên phòng kế toán đẩy được tài liệu thực hiện', async () => {
+  it('xuất một hóa đơn cho nhiều việc cùng khách; việc không thu tiền bấm "Không cần hóa đơn"', async () => {
+    const mk = async (title: string, customerId = htv) => {
+      const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title, customerId }));
+      await as('nv.nam').post(`/tasks/${r.body.id}/order/handover`).expect(200);
+      return r.body.id as string;
+    };
+    const a = await mk('Đơn hàng HTV gộp A');
+    const b = await mk('Đơn hàng HTV gộp B');
+    const other = await as('tp.kinhdoanh').post('/customers', { code: 'KXV', name: 'Kim Xuân Việt' });
+    const c = await mk('Đơn hàng KXV', other.body.id);
+    // cần một nháp đã duyệt trong nhóm
+    expect((await as('nv.lan').post('/tasks/invoice-batch', { taskIds: [a, b], invoiceNo: '0000777' })).status).toBe(400);
+    await upDoc('nv.lan', a, { category: 'EXECUTION', draftInvoice: 'true' }).expect(201);
+    await as('tp.kinhdoanh').post(`/tasks/${a}/order/approve-draft`).expect(200);
+    // không gộp khác khách hàng
+    expect((await as('nv.lan').post('/tasks/invoice-batch', { taskIds: [a, c], invoiceNo: '0000777' })).status).toBe(400);
+    expect((await as('nv.nam').post('/tasks/invoice-batch', { taskIds: [a, b], invoiceNo: '0000777' })).status).toBe(403);
+    const ok = await as('nv.lan').post('/tasks/invoice-batch', { taskIds: [a, b], invoiceNo: '0000777' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.updated).toBe(2);
+    for (const id of [a, b]) {
+      const t = await as('nv.lan').get(`/tasks/${id}`);
+      expect(t.body.orderStage).toBe('INVOICED');
+      expect(t.body.invoiceNo).toBe('0000777');
+    }
+    const nc = await as('nv.lan').post(`/tasks/${c}/order/no-invoice`);
+    expect(nc.status).toBe(200);
+    expect(nc.body.orderStage).toBe('INVOICED');
+    expect(nc.body.noInvoice).toBe(true);
+    expect(nc.body.invoiceNo).toBeNull();
+    expect((await as('nv.nam').post(`/tasks/${c}/order/no-invoice`)).status).toBe(403);
+    const u = await as('nv.lan').post(`/tasks/${c}/order/undo-invoice`, { reason: 'Có thu phí' });
+    expect(u.body.noInvoice).toBe(false);
+  });
+
+  it('kế toán đẩy chứng từ khi việc ở mục Hóa đơn; xóa nháp thì bỏ duyệt', async () => {
     const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV tài liệu kế toán', customerId: htv }));
     const id = r.body.id;
-    const up = (user: string, extra: Record<string, string> = {}) => {
-      let q = request(http).post(`/api/v1/tasks/${id}/documents`).set('Authorization', `Bearer ${tokens[user]}`).field('category', 'EXECUTION');
-      for (const [k, v] of Object.entries(extra)) q = q.field(k, v);
-      return q.attach('file', Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF'), 'hoa-don.pdf');
-    };
-    // chưa chuyển: kế toán không thấy đơn
-    expect((await up('nv.lan')).status).toBe(404);
     await as('nv.nam').post(`/tasks/${id}/order/handover`).expect(200);
-    // cả phòng kế toán được thêm làm người phối hợp, không trùng thông báo
-    const collabs = await prisma.taskParticipant.findMany({ where: { taskId: id, role: 'COLLABORATOR' } });
-    expect(collabs.map((c) => c.userId)).toEqual(expect.arrayContaining([ids['nv.lan'], ids['tp.ketoan']]));
-    expect(await prisma.notification.count({ where: { taskId: id, recipientId: ids['nv.lan'] } })).toBe(1);
-    const mine = await as('nv.lan').get('/tasks?view=my');
-    expect(mine.body.items.map((x: any) => x.id)).toContain(id);
     const lan = await as('nv.lan').get(`/tasks/${id}`);
     expect(lan.body.can.uploadExecution).toBe(true);
     expect(lan.body.can.supplement).toBe(true);
     expect(lan.body.can.uploadAssignment).toBe(false);
     expect(lan.body.can.uploadAcceptance).toBe(false);
-    const doc = await up('nv.lan');
+    const doc = await upDoc('nv.lan', id, { category: 'EXECUTION' }, 'chung-tu.pdf');
     expect(doc.status).toBe(201);
-    expect((await up('tp.ketoan', { parentId: doc.body.documentId })).status).toBe(201);
-    // đã xuất hóa đơn vẫn bổ sung được chứng từ
-    await as('nv.lan').post(`/tasks/${id}/order/invoiced`, { invoiceNo: '0000456' }).expect(200);
-    expect((await up('nv.lan')).status).toBe(201);
-    // người ngoài phòng kế toán, không tham gia đơn vẫn không tải lên được
-    expect((await up('nv.linh')).status).toBe(404);
-  });
-
-  it('kế toán tải hóa đơn nháp: đơn hiện "Đã có hóa đơn nháp chờ ký" nhưng vẫn trong Chờ xuất hóa đơn', async () => {
-    const r = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn hàng HTV hóa đơn nháp', customerId: htv }));
-    const id = r.body.id;
-    const pdf = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF');
-    const up = (user: string, fields: Record<string, string>, taskId = id) => {
-      let q = request(http).post(`/api/v1/tasks/${taskId}/documents`).set('Authorization', `Bearer ${tokens[user]}`);
-      for (const [k, v] of Object.entries(fields)) q = q.field(k, v);
-      return q.attach('file', pdf, 'hoa-don-nhap.pdf');
-    };
-    await as('nv.nam').post(`/tasks/${id}/order/handover`).expect(200);
-    expect((await as('nv.lan').get(`/tasks/${id}`)).body.hasDraftInvoice).toBe(false);
-    // chỉ tài liệu thực hiện của đơn hàng mới đánh dấu được
-    expect((await up('tp.kinhdoanh', { category: 'ASSIGNMENT', draftInvoice: 'true' })).status).toBe(400);
-    const plain = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Việc thường có hóa đơn' }));
-    expect((await up('tp.kinhdoanh', { category: 'ASSIGNMENT', draftInvoice: 'true' }, plain.body.id)).status).toBe(400);
-
-    const d = await up('nv.lan', { category: 'EXECUTION', draftInvoice: 'true' });
-    expect(d.status).toBe(201);
-    const docs = await as('nv.lan').get(`/tasks/${id}/documents`);
-    expect(docs.body.find((x: any) => x.id === d.body.documentId).isDraftInvoice).toBe(true);
-    const t = await as('nv.lan').get(`/tasks/${id}`);
-    expect(t.body.hasDraftInvoice).toBe(true);
-    expect(t.body.orderStage).toBe('AWAITING_INVOICE');
-    const inbox = await as('nv.lan').get('/tasks?view=invoice');
-    const item = inbox.body.items.find((x: any) => x.id === id);
-    expect(item.hasDraftInvoice).toBe(true);
-    // tách Chờ xuất hóa đơn thành Chờ xuất nháp / Chờ ký
+    expect((await upDoc('tp.ketoan', id, { category: 'EXECUTION', parentId: doc.body.documentId }, 'bo-sung.pdf')).status).toBe(201);
+    const d = await upDoc('nv.lan', id, { category: 'EXECUTION', draftInvoice: 'true' });
+    await as('tp.kinhdoanh').post(`/tasks/${id}/order/approve-draft`).expect(200);
     const sign = await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=HAS');
-    expect(sign.body.items.map((x: any) => x.id)).toEqual([id]);
-    const noDraft = await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=NONE');
-    expect(noDraft.body.items.map((x: any) => x.id)).not.toContain(id);
-    expect(noDraft.body.total + sign.body.total).toBe(inbox.body.total);
+    expect(sign.body.items.map((x: any) => x.id)).toContain(id);
     expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=X')).status).toBe(400);
-    const n = await prisma.notification.findFirst({ where: { taskId: id, recipientId: ids['tp.kinhdoanh'], title: { contains: 'hóa đơn nháp' } } });
-    expect(n).toBeTruthy();
-    // xóa hóa đơn nháp thì quay về Chờ xuất hóa đơn
     expect((await as('nv.lan').del(`/documents/${d.body.documentId}`)).status).toBeLessThan(300);
-    expect((await as('nv.lan').get(`/tasks/${id}`)).body.hasDraftInvoice).toBe(false);
+    const t = await as('nv.lan').get(`/tasks/${id}`);
+    expect(t.body.hasDraftInvoice).toBe(false);
+    expect(t.body.draftApprovedAt).toBeNull();
+    // người ngoài phòng kế toán, không tham gia đơn vẫn không tải lên được
+    expect((await upDoc('nv.linh', id, { category: 'EXECUTION' }, 'x.pdf')).status).toBe(404);
   });
 
   it('gợi ý khách hàng cho việc cũ theo tên và gán hàng loạt', async () => {
