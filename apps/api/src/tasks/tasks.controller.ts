@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { IsString, MaxLength, MinLength } from 'class-validator';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, ReqMeta, RequestMeta } from '../common/decorators';
-import { ApproveDto, CommentDto, InvoiceDto, CreateTaskDto, ProgressDto, ReasonDto, ResumeDto, SubmitDto, TaskListQuery, TransferDto, UpdateTaskDto } from './dto';
+import { ApproveDto, CommentDto, InvoiceBatchDto, InvoiceDto, CreateTaskDto, ProgressDto, ReasonDto, ResumeDto, SubmitDto, TaskListQuery, TransferDto, UpdateTaskDto } from './dto';
 import { TasksService } from './tasks.service';
 import { WorkflowService } from './workflow.service';
 import { OrdersService } from '../orders/orders.service';
@@ -23,6 +23,12 @@ export class TasksController {
   @Post()
   create(@Body() dto: CreateTaskDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
     return this.tasks.create(u, dto, m);
+  }
+
+  /** Xuất một hóa đơn cho nhiều việc cùng khách hàng */
+  @Post('invoice-batch') @HttpCode(200)
+  invoiceBatch(@Body() dto: InvoiceBatchDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.invoiceBatch(u, dto, m);
   }
 
   @Get(':id')
@@ -94,6 +100,22 @@ export class TasksController {
   @Post(':id/order/invoiced') @HttpCode(200)
   invoiced(@Param('id', ParseUUIDPipe) id: string, @Body() dto: InvoiceDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
     return this.orders.markInvoiced(u, id, dto, m);
+  }
+  @Post(':id/order/approve-draft') @HttpCode(200)
+  approveDraft(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.approveDraft(u, id, m);
+  }
+  @Post(':id/order/reject-draft') @HttpCode(200)
+  rejectDraft(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.rejectDraft(u, id, dto.reason, m);
+  }
+  @Post(':id/order/report-wrong-invoice') @HttpCode(200)
+  reportWrongInvoice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.reportWrongInvoice(u, id, dto.reason, m);
+  }
+  @Post(':id/order/no-invoice') @HttpCode(200)
+  noInvoice(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {
+    return this.orders.markNoInvoice(u, id, m);
   }
   @Post(':id/order/undo-invoice') @HttpCode(200)
   undoInvoice(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ReasonDto, @CurrentUser() u: AuthUser, @ReqMeta() m: RequestMeta) {

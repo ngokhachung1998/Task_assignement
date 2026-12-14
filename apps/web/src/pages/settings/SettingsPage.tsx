@@ -179,7 +179,7 @@ function GeneralTab() {
           </>
         )}
       </SettingsSection>
-      <SettingsSection k="orders" title="Đơn hàng và xuất hóa đơn" desc="Đơn hàng sản xuất xong sẽ chuyển sang phòng này để xuất hóa đơn; mọi người trong phòng được báo và xem được đơn" initial={s.orders}>
+      <SettingsSection k="orders" title="Đơn hàng và xuất hóa đơn" desc="Phòng nhận việc có khách hàng để làm hóa đơn; mọi người trong phòng được báo và xem được các việc đó. Trưởng phòng (kế toán trưởng) được duyệt hóa đơn nháp" initial={s.orders}>
         {(v, set) => (
           <>
             <Field label="Phòng nhận đơn để xuất hóa đơn" hint="Tự động: phòng ban có tên chứa Kế toán">
@@ -199,10 +199,7 @@ function GeneralTab() {
                 ))}
               </div>
             </Field>
-            <label className="flex items-center gap-2 self-end pb-2 text-sm">
-              <input type="checkbox" className="size-4 accent-ink" checked={v.autoHandoverOnComplete} onChange={(e) => set({ autoHandoverOnComplete: e.target.checked })} />
-              Tự chuyển kế toán khi đơn hàng được duyệt hoàn thành
-            </label>
+            <p className="self-end pb-2 text-sm text-muted">Việc có khách hàng được duyệt hoàn thành sẽ tự sang mục Hóa đơn của phòng kế toán.</p>
           </>
         )}
       </SettingsSection>

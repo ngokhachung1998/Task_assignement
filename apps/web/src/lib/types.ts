@@ -1,5 +1,5 @@
 export type OrderStage = 'PRODUCTION' | 'AWAITING_INVOICE' | 'INVOICED';
-export interface CustomerLite { id: string; code: string; name: string }
+export interface CustomerLite { id: string; code: string; name: string; taxCode?: string | null }
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'PENDING_APPROVAL' | 'COMPLETED' | 'REJECTED' | 'ON_HOLD' | 'CANCELLED';
 
 export interface Me {
@@ -40,8 +40,15 @@ export interface TaskListItem {
   assigner: { id: string; fullName: string };
   customer: CustomerLite | null;
   orderStage: OrderStage | null;
-  /** Đã có hóa đơn nháp chờ ký (vẫn thuộc Chờ xuất hóa đơn) */
+  /** Đã có hóa đơn nháp */
   hasDraftInvoice?: boolean;
+  draftApprovedAt?: string | null;
+  draftRejectedAt?: string | null;
+  invoiceNo?: string | null;
+  invoicedAt?: string | null;
+  noInvoice?: boolean;
+  productionDoneAt?: string | null;
+  items?: { productId: string; parentProductId?: string; name: string; unit: string; quantity: number }[];
   participants: { userId: string; role: string; user: { id: string; fullName: string } }[];
   _count: { children: number; comments: number; documents: number };
 }

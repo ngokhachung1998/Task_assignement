@@ -512,6 +512,15 @@ model Task {
   invoicedAt          DateTime?   @map("invoiced_at") @db.Timestamptz
   invoicedBy          String?     @map("invoiced_by") @db.Uuid
   invoiceNo           String?     @map("invoice_no")
+  /// Hóa đơn nháp đã được duyệt (người giao, người chịu trách nhiệm hoặc kế toán trưởng): kế toán có thể ký
+  draftApprovedAt     DateTime?   @map("draft_approved_at") @db.Timestamptz
+  draftApprovedBy     String?     @map("draft_approved_by") @db.Uuid
+  /// Hóa đơn nháp bị yêu cầu sửa (lý do, người yêu cầu); kế toán tải bản nháp mới thì xóa
+  draftRejectedAt     DateTime?   @map("draft_rejected_at") @db.Timestamptz
+  draftRejectedBy     String?     @map("draft_rejected_by") @db.Uuid
+  draftRejectReason   String?     @map("draft_reject_reason")
+  /// Kế toán xác nhận việc không cần xuất hóa đơn (vd. bảo hành miễn phí)
+  noInvoice           Boolean     @default(false) @map("no_invoice")
   /// Hàng hóa khai báo khi giao việc: [{productId, parentProductId, name, model, unit, quantity}]
   items               Json        @default("[]")
 

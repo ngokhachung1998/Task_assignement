@@ -55,13 +55,16 @@ export class ScopeService {
    * Phòng nhận đơn hàng để xuất hóa đơn (kèm phòng con). Lấy theo cấu hình "orders.accountingDepartmentId";
    * chưa cấu hình thì dùng phòng ban đang hoạt động có tên chứa "kế toán".
    */
-  async accountingDeptIds(): Promise<string[]> {
+  async accountingRootId(): Promise<string | null> {
     const row = await this.prisma.systemSetting.findUnique({ where: { key: 'orders' } });
-    let rootId = ((row?.value as { accountingDepartmentId?: string } | null)?.accountingDepartmentId ?? '') || null;
-    if (!rootId) {
-      const ds = await this.prisma.department.findMany({ where: { isActive: true }, select: { id: true, name: true, code: true }, orderBy: { createdAt: 'asc' } });
-      rootId = ds.find((d) => normalizeVi(d.name).includes('ke toan'))?.id ?? null;
-    }
+    const rootId = ((row?.value as { accountingDepartmentId?: string } | null)?.accountingDepartmentId ?? '') || null;
+    if (rootId) return rootId;
+    const ds = await this.prisma.department.findMany({ where: { isActive: true }, select: { id: true, name: true }, orderBy: { createdAt: 'asc' } });
+    return ds.find((d) => normalizeVi(d.name).includes('ke toan'))?.id ?? null;
+  }
+
+  async accountingDeptIds(): Promise<string[]> {
+    const rootId = await this.accountingRootId();
     if (!rootId) return [];
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH RECURSIVE tree AS (
@@ -78,6 +81,13 @@ export class ScopeService {
     if (!ids.length) return false;
     if (user.departmentId && ids.includes(user.departmentId)) return true;
     return (await this.prisma.department.count({ where: { id: { in: ids }, managerId: user.id } })) > 0;
+  }
+
+  /** Kế toán trưởng: người quản lý phòng kế toán (phòng gốc trong cấu hình) */
+  async chiefAccountantId(): Promise<string | null> {
+    const rootId = await this.accountingRootId();
+    if (!rootId) return null;
+    return (await this.prisma.department.findUnique({ where: { id: rootId }, select: { managerId: true } }))?.managerId ?? null;
   }
 
   /** Những người nhận thông báo khi đơn hàng chuyển sang kế toán */
@@ -102,8 +112,8 @@ export class ScopeService {
     ];
     if (s.deptIds.length) or.push({ departmentId: { in: s.deptIds } });
     if (s.userIds.length) or.push({ participants: { some: { userId: { in: s.userIds }, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
-    // Kế toán xem được các đơn hàng đã chuyển sang để xuất hóa đơn
-    if (await this.isAccountant(user)) or.push({ orderStage: { in: ['AWAITING_INVOICE', 'INVOICED'] } });
+    // Kế toán xem được mọi việc có khách hàng (để làm hóa đơn nháp, kể cả khi việc chưa xong)
+    if (await this.isAccountant(user)) or.push({ customerId: { not: null } });
     return { deletedAt: null, OR: or };
   }
 

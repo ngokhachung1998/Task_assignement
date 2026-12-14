@@ -2,7 +2,7 @@ import clsx from 'clsx';
 import { AlertTriangle, Check, ChevronLeft, ChevronRight, Inbox, Loader2, Search, X, type LucideIcon } from 'lucide-react';
 import { cloneElement, createContext, isValidElement, ReactElement, ReactNode, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { avatarUrl, useAvatars } from '../lib/avatars';
-import { ORDER_DRAFT_INVOICE, ORDER_READY, ORDER_STAGE, STATUS } from '../lib/format';
+import { INVOICE_STEP, invoiceStep, STATUS } from '../lib/format';
 import type { OrderStage, Priority, TaskStatus, UserLite } from '../lib/types';
 
 // ---------------- Trạng thái, ưu tiên, tiến độ ----------------
@@ -23,13 +23,36 @@ export function StatusBadge({ status, rework }: { status: TaskStatus; rework?: b
   );
 }
 
-/** Nhãn giai đoạn đơn hàng (Đang sản xuất / Chờ xuất hóa đơn / Đã xuất hóa đơn) */
-export function OrderStageBadge({ stage, status, draftInvoice }: { stage: OrderStage | null | undefined; status?: TaskStatus; draftInvoice?: boolean }) {
-  if (!stage) return null;
-  // Đã duyệt hoàn thành nhưng chưa chuyển kế toán (ví dụ chờ gộp nhiều đơn)
-  const s =
-    stage === 'PRODUCTION' && status === 'COMPLETED' ? ORDER_READY : stage === 'AWAITING_INVOICE' && draftInvoice ? ORDER_DRAFT_INVOICE : ORDER_STAGE[stage];
-  return <span className={clsx('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', s.tone)}>{s.label}</span>;
+/** Nhãn bước hóa đơn (Chờ hóa đơn nháp / Chờ duyệt nháp / Sẵn sàng ký / Đã xuất hóa đơn) */
+export function InvoiceStepBadge({ t, prefix }: { t: Parameters<typeof invoiceStep>[0] & { invoiceNo?: string | null }; prefix?: string }) {
+  const step = invoiceStep(t);
+  if (!step) return null;
+  const s = INVOICE_STEP[step];
+  return (
+    <span className={clsx('inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset', s.tone)}>
+      {prefix}{s.label}{step === 'DONE' && t.invoiceNo ? ` · ${t.invoiceNo}` : ''}
+    </span>
+  );
+}
+
+/**
+ * Một cột trạng thái chung cho mọi loại việc: việc có khách hàng đã duyệt hoàn thành
+ * hiện "Chờ hóa đơn" cho tới khi kế toán xuất hóa đơn (hoặc xác nhận không cần).
+ */
+export function TaskStatusCell({ t }: { t: { status: TaskStatus; isRework?: boolean; orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; draftRejectedAt?: string | null; noInvoice?: boolean; invoiceNo?: string | null } }) {
+  const step = invoiceStep(t);
+  // Cột trạng thái chỉ có Chờ tiếp nhận / Đang làm / Hoàn thành; bước hóa đơn ghi nhỏ bên dưới
+  const pending = step === 'NO_DRAFT' || step === 'PENDING' || step === 'REJECTED' || step === 'READY';
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <StatusBadge status={t.status} rework={t.isRework} />
+      {step && (
+        <span className={clsx('text-xs', step === 'REJECTED' ? 'font-medium text-seal' : t.status === 'COMPLETED' && pending ? 'font-medium text-amber' : 'text-muted')}>
+          {step === 'DONE' ? `Đã xuất HĐ${t.invoiceNo ? ` ${t.invoiceNo}` : ''}` : step === 'NOT_NEEDED' ? 'Không cần hóa đơn' : `Hóa đơn: ${INVOICE_STEP[step].label.toLowerCase()}`}
+        </span>
+      )}
+    </span>
+  );
 }
 
 /** Thẻ khách hàng: mã viết tắt nổi bật để phân biệt đơn của các công ty */

@@ -22,8 +22,25 @@ export interface ApprovalStepSnapshot {
   approverId: string;
 }
 
+/** Nhóm việc trong trang Công việc; mỗi việc thuộc đúng một nhóm */
+const TASK_GROUPS = ['DOING', 'TODO', 'ACCOUNTING', 'DONE', 'CANCELLED'] as const;
+const GROUP_WHERE: Record<(typeof TASK_GROUPS)[number], Prisma.TaskWhereInput> = {
+  DOING: { status: { in: ['IN_PROGRESS', 'PENDING_APPROVAL', 'REJECTED', 'ON_HOLD'] } },
+  TODO: { status: 'TODO' },
+  ACCOUNTING: { status: 'COMPLETED', orderStage: 'AWAITING_INVOICE' },
+  DONE: { status: 'COMPLETED', OR: [{ orderStage: null }, { orderStage: { in: ['PRODUCTION', 'INVOICED'] } }] },
+  CANCELLED: { status: 'CANCELLED' },
+};
+const GROUP_ORDER: Record<(typeof TASK_GROUPS)[number], Prisma.TaskOrderByWithRelationInput[]> = {
+  DOING: [{ dueAt: 'asc' }],
+  TODO: [{ dueAt: 'asc' }],
+  ACCOUNTING: [{ productionDoneAt: { sort: 'asc', nulls: 'last' } }],
+  DONE: [{ completedAt: { sort: 'desc', nulls: 'last' } }],
+  CANCELLED: [{ updatedAt: 'desc' }],
+};
+
 export const STATUS_LABEL: Record<TaskStatus, string> = {
-  TODO: 'Việc cần làm',
+  TODO: 'Chờ tiếp nhận',
   IN_PROGRESS: 'Đang thực hiện',
   PENDING_APPROVAL: 'Chờ phê duyệt',
   COMPLETED: 'Hoàn thành',
@@ -37,7 +54,7 @@ const listInclude = {
   priority: true,
   department: { select: { id: true, name: true } },
   assigner: { select: { id: true, fullName: true } },
-  customer: { select: { id: true, code: true, name: true } },
+  customer: { select: { id: true, code: true, name: true, taxCode: true } },
   participants: { where: { role: { in: ['OWNER', 'COLLABORATOR'] } }, include: { user: { select: { id: true, fullName: true } } } },
   _count: { select: { children: true, comments: true, documents: true } },
   documents: { where: { isDraftInvoice: true, deletedAt: null }, select: { id: true }, take: 1 },
@@ -383,6 +400,12 @@ export class TasksService {
       case 'invoice':
         and.push({ orderStage: 'AWAITING_INVOICE', status: { not: 'CANCELLED' } });
         break;
+      case 'invoiced': {
+        // Hóa đơn đã xong trong tháng này
+        const start = new Date(now.getFullYear(), now.getMonth(), 1);
+        and.push({ orderStage: 'INVOICED', invoicedAt: { gte: start } });
+        break;
+      }
       case 'approval':
         and.push(
           user.permissions.has(P.TASK_APPROVE_ANY)
@@ -397,8 +420,13 @@ export class TasksService {
     if (q.assignerId) and.push({ assignerId: q.assignerId });
     if (q.customerId) and.push({ customerId: q.customerId });
     if (q.invoiceDraft) {
+      // NONE: chưa có nháp · PENDING: có nháp chờ duyệt · APPROVED: nháp đã duyệt, sẵn sàng ký · HAS: có nháp (cũ)
       const draft: Prisma.TaskWhereInput = { documents: { some: { isDraftInvoice: true, deletedAt: null } } };
-      and.push(q.invoiceDraft === 'HAS' ? draft : { NOT: draft });
+      if (q.invoiceDraft === 'NONE') and.push({ NOT: draft });
+      else if (q.invoiceDraft === 'HAS') and.push(draft);
+      else if (q.invoiceDraft === 'PENDING') and.push(draft, { draftApprovedAt: null, draftRejectedAt: null });
+      else if (q.invoiceDraft === 'REJECTED') and.push(draft, { draftRejectedAt: { not: null } });
+      else and.push(draft, { draftApprovedAt: { not: null } });
     }
     if (q.orderStage === 'ORDER') and.push({ customerId: { not: null } });
     else if (q.orderStage === 'NONE') and.push({ customerId: null });
@@ -431,13 +459,41 @@ export class TasksService {
       '-code': { code: 'desc' },
       progress: { progressPercent: 'asc' },
       '-progress': { progressPercent: 'desc' },
+      // Mục Hóa đơn: việc chuyển sang lâu nhất lên đầu / hóa đơn mới xuất lên đầu
+      handover: { productionDoneAt: { sort: 'asc', nulls: 'last' } },
+      '-invoicedAt': { invoicedAt: { sort: 'desc', nulls: 'last' } },
     };
+    // Trang Công việc chia nhóm; việc đã hủy chỉ hiện khi chọn nhóm/trạng thái Đã hủy
+    const grouped = !!q.group || q.sort === 'group' || !!q.withGroupCounts;
+    if (grouped && !q.status?.length && q.group !== 'CANCELLED') and.push({ status: { not: 'CANCELLED' } });
+    const typeFilter: Prisma.TaskWhereInput[] = q.taskTypeId ? [{ taskTypeId: q.taskTypeId }] : [];
+    const groupCounts = q.withGroupCounts
+      ? Object.fromEntries(await Promise.all(TASK_GROUPS.map(async (g) => [g, await this.prisma.task.count({ where: { AND: [...and, ...typeFilter, GROUP_WHERE[g]] } })] as const)))
+      : undefined;
+    if (q.group) and.push(GROUP_WHERE[q.group]);
     // Đếm theo loại công việc với mọi bộ lọc khác (để hiện nhanh các loại kèm số lượng)
     const typeCounts = q.withTypeCounts
       ? (await this.prisma.task.groupBy({ by: ['taskTypeId'], where: { AND: [...and] }, _count: { _all: true } })).map((r) => ({ taskTypeId: r.taskTypeId, count: r._count._all }))
       : undefined;
-    if (q.taskTypeId) and.push({ taskTypeId: q.taskTypeId });
+    and.push(...typeFilter);
     const where: Prisma.TaskWhereInput = { AND: and };
+    if (q.sort === 'group' || (q.group && !q.sort)) {
+      // Xếp theo nhóm: Đang thực hiện → Chờ tiếp nhận → Chuyển phòng kế toán → Hoàn thành (→ Đã hủy); mỗi nhóm có thứ tự riêng
+      const groups = q.group ? [q.group] : TASK_GROUPS;
+      const counts = await Promise.all(groups.map((g) => this.prisma.task.count({ where: { AND: [...and, GROUP_WHERE[g]] } })));
+      const total = counts.reduce((a, b) => a + b, 0);
+      let skip = (q.page - 1) * q.pageSize;
+      let take = q.pageSize;
+      const items: any[] = [];
+      for (let i = 0; i < groups.length && take > 0; i++) {
+        if (skip >= counts[i]) { skip -= counts[i]; continue; }
+        const rows = await this.prisma.task.findMany({ where: { AND: [...and, GROUP_WHERE[groups[i]]] }, include: listInclude, orderBy: [...GROUP_ORDER[groups[i]], { id: 'asc' }], skip, take });
+        items.push(...rows);
+        take -= rows.length;
+        skip = 0;
+      }
+      return { ...paged(items.map((t) => this.decorateListItem(t)), total, q), typeCounts, groupCounts };
+    }
     const [items, total] = await Promise.all([
       this.prisma.task.findMany({
         where,
@@ -448,7 +504,7 @@ export class TasksService {
       }),
       this.prisma.task.count({ where }),
     ]);
-    return { ...paged(items.map((t) => this.decorateListItem(t)), total, q), typeCounts };
+    return { ...paged(items.map((t) => this.decorateListItem(t)), total, q), typeCounts, groupCounts };
   }
 
   decorateListItem<T extends { dueAt: Date; status: TaskStatus; completedAt: Date | null; internalNote?: string | null; approvalSteps?: unknown; documents?: unknown[] }>(t: T) {
@@ -490,7 +546,7 @@ export class TasksService {
     });
     const steps = (t.approvalSteps as unknown as ApprovalStepSnapshot[]) ?? [];
     const userIds = [
-      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : [])]),
+      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : []), ...(t.draftApprovedBy ? [t.draftApprovedBy] : []), ...(t.draftRejectedBy ? [t.draftRejectedBy] : [])]),
     ];
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
     const targetNames = await this.targetNames(t.targets);
@@ -504,6 +560,8 @@ export class TasksService {
       watchers: t.watchers.map((w) => ({ userId: w.userId, fullName: names.get(w.userId) })),
       productionDoneByName: t.productionDoneBy ? names.get(t.productionDoneBy) : t.productionDoneAt ? 'Tự động khi được duyệt' : undefined,
       invoicedByName: t.invoicedBy ? names.get(t.invoicedBy) : undefined,
+      draftApprovedByName: t.draftApprovedBy ? names.get(t.draftApprovedBy) : undefined,
+      draftRejectedByName: t.draftRejectedBy ? names.get(t.draftRejectedBy) : undefined,
       targets: t.targets.map((x) => ({ ...x, name: targetNames.get(x.targetId) })),
       submissions: t.submissions.map((s) => ({
         ...s,
@@ -578,7 +636,7 @@ export class TasksService {
         data.customerId = dto.customerId;
         if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
       } else {
-        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null });
+        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null });
       }
       changes.customerId = { from: before.customerId, to: dto.customerId };
     }

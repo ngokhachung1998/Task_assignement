@@ -64,7 +64,7 @@ export function CustomersPage({ embedded }: { embedded?: boolean } = {}) {
         canCreate && <div className="mb-4 flex justify-end"><button className="btn-primary" onClick={() => setEdit('new')}><Plus className="size-4" /> Thêm khách hàng</button></div>
       ) : <PageHeader
         title="Khách hàng và đơn hàng"
-        subtitle="Mỗi công ty đặt hàng một mã viết tắt; đơn hàng được lọc, đếm và chuyển kế toán theo khách hàng"
+        subtitle="Mỗi công ty đặt hàng một mã viết tắt; công việc được lọc, đếm và làm hóa đơn theo khách hàng"
         actions={canCreate && <button className="btn-primary" onClick={() => setEdit('new')}><Plus className="size-4" /> Thêm khách hàng</button>}
       />}
       <ErrorBox error={list.error} />
@@ -72,7 +72,7 @@ export function CustomersPage({ embedded }: { embedded?: boolean } = {}) {
       {canCreate && pending > 0 && (
         <section className="card mb-5 p-5" aria-labelledby="sug-title">
           <h2 id="sug-title" className="flex items-center gap-2 font-semibold text-ink"><Sparkles className="size-4 text-amber" /> Gợi ý gán khách hàng cho {sugCount} công việc cũ</h2>
-          <p className="mt-0.5 text-sm text-muted">Dựa trên tên công việc, ví dụ "Đơn hàng HTV 10/12/2026". Kiểm tra rồi bấm gán; việc đã hoàn thành sẽ vào thẳng Chờ xuất hóa đơn.</p>
+          <p className="mt-0.5 text-sm text-muted">Dựa trên tên công việc, ví dụ "Đơn hàng HTV 10/12/2026". Kiểm tra rồi bấm gán; việc đã hoàn thành sẽ vào thẳng mục Hóa đơn.</p>
           <ul className="mt-4 divide-y divide-line rounded-md border border-line">
             {sug.data!.matched.map((m) => (
               <li key={m.customer.id} className="flex flex-wrap items-start gap-3 px-3 py-3">

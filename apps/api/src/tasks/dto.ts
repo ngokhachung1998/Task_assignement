@@ -77,6 +77,12 @@ export class UpdateTaskDto {
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TaskItemDto) items?: TaskItemDto[];
 }
 
+export class InvoiceBatchDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsUUID('all', { each: true }) taskIds: string[];
+  @IsString() @MinLength(1, { message: 'Nhập số hóa đơn' }) @MaxLength(50) invoiceNo: string;
+  @IsOptional() @IsDateString() invoicedAt?: string;
+}
+
 export class InvoiceDto {
   @IsOptional() @IsString() @MaxLength(50) invoiceNo?: string;
   @IsOptional() @IsDateString() invoicedAt?: string;
@@ -128,7 +134,7 @@ export class CommentDto {
 const toBool = ({ value }: { value: unknown }) => value === true || value === 'true' || value === '1';
 
 export class TaskListQuery extends PageQuery {
-  @IsOptional() @IsIn(['my', 'assigned', 'created', 'approval', 'invoice', 'all']) view?: 'my' | 'assigned' | 'created' | 'approval' | 'invoice' | 'all';
+  @IsOptional() @IsIn(['my', 'assigned', 'created', 'approval', 'invoice', 'invoiced', 'all']) view?: 'my' | 'assigned' | 'created' | 'approval' | 'invoice' | 'invoiced' | 'all';
   @IsOptional() @Transform(({ value }) => (Array.isArray(value) ? value : String(value).split(','))) @IsEnum(TaskStatus, { each: true }) status?: TaskStatus[];
   @IsOptional() @IsUUID() priorityId?: string;
   @IsOptional() @IsUUID() taskTypeId?: string;
@@ -138,8 +144,12 @@ export class TaskListQuery extends PageQuery {
   @IsOptional() @IsUUID() customerId?: string;
   /** Lọc theo giai đoạn đơn hàng; READY = đã sản xuất xong, chưa chuyển kế toán; ORDER = mọi đơn hàng; NONE = không gắn khách hàng */
   @IsOptional() @IsIn(['PRODUCTION', 'READY', 'AWAITING_INVOICE', 'INVOICED', 'ORDER', 'NONE']) orderStage?: string;
-  /** Chờ xuất hóa đơn: NONE = chờ xuất nháp (chưa có hóa đơn nháp), HAS = chờ ký (đã có hóa đơn nháp) */
-  @IsOptional() @IsIn(['NONE', 'HAS']) invoiceDraft?: 'NONE' | 'HAS';
+  /** Hóa đơn: NONE = chưa có nháp, PENDING = nháp chờ duyệt, APPROVED = nháp đã duyệt (sẵn sàng ký), HAS = có nháp */
+  @IsOptional() @IsIn(['NONE', 'HAS', 'PENDING', 'APPROVED', 'REJECTED']) invoiceDraft?: 'NONE' | 'HAS' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  /** Nhóm trong trang Công việc: DOING đang thực hiện · TODO chờ tiếp nhận · ACCOUNTING đã xong, chờ phòng kế toán · DONE hoàn thành · CANCELLED đã hủy */
+  @IsOptional() @IsIn(['DOING', 'TODO', 'ACCOUNTING', 'DONE', 'CANCELLED']) group?: 'DOING' | 'TODO' | 'ACCOUNTING' | 'DONE' | 'CANCELLED';
+  /** Trả kèm số việc theo từng nhóm */
+  @IsOptional() @Transform(toBool) @IsBoolean() withGroupCounts?: boolean;
   @IsOptional() @IsDateString() dueFrom?: string;
   @IsOptional() @IsDateString() dueTo?: string;
   @IsOptional() @Transform(toBool) @IsBoolean() overdue?: boolean;
@@ -148,5 +158,5 @@ export class TaskListQuery extends PageQuery {
   @IsOptional() @Transform(toBool) @IsBoolean() slow?: boolean;
   /** Trả kèm số công việc theo từng loại (bỏ qua bộ lọc loại công việc) */
   @IsOptional() @Transform(toBool) @IsBoolean() withTypeCounts?: boolean;
-  @IsOptional() @IsIn(['dueAt', '-dueAt', 'createdAt', '-createdAt', 'priority', '-priority', 'code', '-code', 'progress', '-progress']) sort?: string;
+  @IsOptional() @IsIn(['dueAt', '-dueAt', 'createdAt', '-createdAt', 'priority', '-priority', 'code', '-code', 'progress', '-progress', 'handover', '-invoicedAt', 'group']) sort?: string;
 }

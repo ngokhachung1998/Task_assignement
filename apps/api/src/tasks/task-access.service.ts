@@ -38,11 +38,18 @@ export interface TaskCan {
   uploadAcceptance: boolean;
   /** Bổ sung hồ sơ dưới một tài liệu đã có (ví dụ khi được góp ý "thiếu hợp đồng") */
   supplement: boolean;
-  /** Đơn hàng: báo sản xuất xong, chuyển kế toán */
+  /** Việc có khách hàng chưa xong: đề nghị kế toán làm hóa đơn sớm */
   handoverProduction: boolean;
+  /** Kế toán tải hóa đơn nháp */
+  uploadDraftInvoice: boolean;
+  /** Duyệt hóa đơn nháp: người giao, người chịu trách nhiệm hoặc kế toán trưởng */
+  approveDraft: boolean;
+  /** Yêu cầu kế toán sửa hóa đơn nháp (cùng những người được duyệt) */
+  rejectDraft: boolean;
   /** Đơn hàng: kế toán xác nhận đã xuất hóa đơn / hoàn tác */
   invoice: boolean;
   undoInvoice: boolean;
+  reportWrongInvoice: boolean;
 }
 
 export interface TaskAccess {
@@ -79,15 +86,18 @@ export class TaskAccessService {
     const editAny = user.permissions.has(P.TASK_EDIT_ANY);
     const involved = isAssigner || isOwner || isCollaborator || isSupervisor || isApproverAny || isWatcher;
     const manages = viewAll || (await this.scope.managesTask(user, task));
-    const isAccountant = !!task.orderStage && (await this.scope.isAccountant(user));
+    const isAccountant = !!task.customerId && !!task.orderStage && (await this.scope.isAccountant(user));
     const atAccounting = task.orderStage === 'AWAITING_INVOICE' || task.orderStage === 'INVOICED';
-    const view = !task.deletedAt && (viewAll || involved || manages || (isAccountant && atAccounting));
+    const view = !task.deletedAt && (viewAll || involved || manages || isAccountant);
     const s = task.status;
     const open = OPEN_STATUSES.includes(s);
     const worker = isOwner || isCollaborator;
     const controller = isAssigner || editAny || (manages && user.permissions.has(P.TASK_ASSIGN_SCOPE));
     // Đơn hàng đã chuyển kế toán: thành viên phòng kế toán được đẩy tài liệu thực hiện (hóa đơn, chứng từ...)
     const accountingWork = isAccountant && atAccounting && s !== 'CANCELLED';
+
+    const draftReviewer =
+      !!task.orderStage && (isAssigner || isOwner || editAny || (isAccountant && (await this.scope.chiefAccountantId()) === user.id));
 
     const can: TaskCan = {
       view,
@@ -113,9 +123,14 @@ export class TaskAccessService {
       uploadExecution: view && (((s === 'IN_PROGRESS' || s === 'TODO') && worker) || accountingWork),
       uploadAcceptance: view && ((s === 'IN_PROGRESS' && worker) || isApprover),
       supplement: view && ((open && (isAssigner || editAny || worker)) || accountingWork),
-      handoverProduction: view && task.orderStage === 'PRODUCTION' && s !== 'CANCELLED' && (worker || controller),
+      handoverProduction: view && task.orderStage === 'PRODUCTION' && s !== 'CANCELLED' && s !== 'COMPLETED' && (worker || controller),
+      uploadDraftInvoice: view && !!task.orderStage && task.orderStage !== 'INVOICED' && s !== 'CANCELLED' && (isAccountant || editAny),
+      approveDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftApprovedAt && !task.draftRejectedAt && draftReviewer,
+      rejectDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftRejectedAt && draftReviewer,
       invoice: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && (isAccountant || editAny),
       undoInvoice: view && task.orderStage === 'INVOICED' && (isAccountant || editAny),
+      // Hóa đơn đã ký bị sai: người duyệt nháp hoặc kế toán báo để làm lại
+      reportWrongInvoice: view && task.orderStage === 'INVOICED' && !task.noInvoice && (draftReviewer || isAccountant || editAny),
     };
     return { task, isAssigner, isOwner, isCollaborator, isSupervisor, isApprover, isWatcher, isAccountant, manages, can };
   }

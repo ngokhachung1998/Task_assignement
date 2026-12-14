@@ -1,16 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
+  AlertTriangle, ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ShareTaskDialog } from '../components/ShareTaskDialog';
-import { Avatar, CustomerTag, Empty, ErrorBox, Field, Modal, OrderStageBadge, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
+import { Avatar, CustomerTag, Empty, ErrorBox, Field, InvoiceStepBadge, Modal, PriorityTag, Progress, ReasonDialog, Spinner, StatusBadge, Tabs, UserPicker, useToast } from '../components/ui';
 import { api, downloadFile } from '../lib/api';
 import { OfficePreview, officeKind, type OfficeKind } from '../components/OfficePreview';
 import { useAuth } from '../lib/auth';
-import { ACTION_LABEL, fDate, fDateTime, fRelative, fSize, STATUS } from '../lib/format';
+import { ACTION_LABEL, fDate, fDateTime, fRelative, fSize, invoiceStep, STATUS } from '../lib/format';
 import type { TaskStatus, UserLite } from '../lib/types';
 
 type TabKey = 'content' | 'progress' | 'comments' | 'documents' | 'approval' | 'history';
@@ -46,7 +46,7 @@ export function TaskDetailPage() {
           <div className="mt-3 flex flex-wrap items-center gap-3">
             <StatusBadge status={t.status} rework={t.isRework} />
             <PriorityTag p={t.priority} />
-            <OrderStageBadge stage={t.orderStage} status={t.status} draftInvoice={t.hasDraftInvoice} />
+            <InvoiceStepBadge t={t} prefix="Hóa đơn: " />
             {t.isOverdue && <span className="text-sm font-medium text-seal">Quá hạn {fRelative(t.dueAt).replace('trước', '')}</span>}
           </div>
         </header>
@@ -72,7 +72,7 @@ export function TaskDetailPage() {
         </div>
       </div>
       <aside className="space-y-5 xl:sticky xl:top-20 xl:self-start">
-        {t.orderStage && <OrderCard t={t} />}
+        {t.orderStage && <InvoiceCard t={t} />}
         <ActionsCard t={t} goTab={setTab} />
         <PeopleCard t={t} />
       </aside>
@@ -379,9 +379,8 @@ function DocumentsTab({ t }: { t: any }) {
   const comments = useQuery({ queryKey: ['comments', t.id], queryFn: () => api.get(`/tasks/${t.id}/comments`), refetchInterval: 30000 });
   const settings = useQuery({ queryKey: ['file-settings'], queryFn: () => api.get('/settings/files'), staleTime: 300000 });
   const upload = useUploader(t.id);
-  const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
+  const { openPreview, previewModal } = useDocPreview();
   const [busy, setBusy] = useState<string | null>(null);
-  const [draftInvoice, setDraftInvoice] = useState(false);
   const canUpload: Record<Cat, boolean> = { ASSIGNMENT: t.can.uploadAssignment, EXECUTION: t.can.uploadExecution, ACCEPTANCE: t.can.uploadAcceptance };
   const reqs = (t.taskType.requiredDocuments as any[]) ?? [];
   const doUpload = async (cat: Cat, files: FileList | null, extra: Record<string, string> = {}) => {
@@ -391,7 +390,6 @@ function DocumentsTab({ t }: { t: any }) {
       for (const f of Array.from(files)) await upload(f, cat, extra);
       toast(extra.draftInvoice ? 'Đã tải lên hóa đơn nháp' : 'Đã tải lên');
       if (extra.draftInvoice) {
-        setDraftInvoice(false);
         qc.invalidateQueries({ queryKey: ['tasks'] });
         qc.invalidateQueries({ queryKey: ['invoice-count'] });
       }
@@ -409,15 +407,6 @@ function DocumentsTab({ t }: { t: any }) {
     qc.invalidateQueries({ queryKey: ['tasks'] });
     qc.invalidateQueries({ queryKey: ['invoice-count'] });
   };
-  const openPreview = async (v: any) => {
-    try {
-      const blob = await api.blob(`/documents/versions/${v.id}/download?inline=1`);
-      setPreview({ id: v.id, url: URL.createObjectURL(blob), name: v.originalName, mime: blob.type, blob, office: officeKind(v.originalName) });
-    } catch (e: any) {
-      toast(e.message, 'err');
-    }
-  };
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
   if (docs.isLoading) return <Spinner />;
   return (
     <div className="space-y-6">
@@ -434,19 +423,13 @@ function DocumentsTab({ t }: { t: any }) {
               <h3 className="font-semibold text-ink">{CAT[cat]} <span className="text-sm font-normal text-muted">({list.length})</span></h3>
               {canUpload[cat] && (
                 <div className="flex flex-wrap items-center gap-3">
-                  {cat === 'EXECUTION' && t.orderStage && (
-                    <label className="flex cursor-pointer items-center gap-1.5 text-sm text-lead">
-                      <input type="checkbox" className="size-4 accent-amber" checked={draftInvoice} onChange={(e) => setDraftInvoice(e.target.checked)} />
-                      Hóa đơn nháp
-                    </label>
-                  )}
                   <label className="btn-secondary min-h-9 cursor-pointer">
                     {busy === cat ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải lên
                     <input
                       type="file"
                       multiple
                       className="sr-only"
-                      onChange={(e) => { doUpload(cat, e.target.files, cat === 'EXECUTION' && draftInvoice ? { draftInvoice: 'true' } : {}); e.target.value = ''; }}
+                      onChange={(e) => { doUpload(cat, e.target.files); e.target.value = ''; }}
                     />
                   </label>
                 </div>
@@ -495,16 +478,7 @@ function DocumentsTab({ t }: { t: any }) {
           </section>
         );
       })}
-      <Modal
-        open={!!preview}
-        onClose={() => setPreview(null)}
-        title={preview?.name ?? ''}
-        wide
-        xl={!!preview?.office}
-        footer={preview?.office ? <button className="btn-secondary" onClick={() => downloadFile(`/documents/versions/${preview.id}/download`, preview.name)}><Download className="size-4" /> Tải xuống</button> : undefined}
-      >
-        {preview && (preview.office ? <OfficePreview blob={preview.blob} kind={preview.office} /> : preview.mime.startsWith('image/') ? <img src={preview.url} alt={preview.name} className="mx-auto max-h-[70vh]" /> : <iframe src={preview.url} title={preview.name} className="h-[70vh] w-full rounded border border-line" />)}
-      </Modal>
+      {previewModal}
     </div>
   );
 }
@@ -758,98 +732,224 @@ function HistoryTab({ t }: { t: any }) {
   );
 }
 
-// ---------------- Cột phải: đơn hàng ----------------
-function OrderCard({ t }: { t: any }) {
+// ---------------- Cột phải: hóa đơn ----------------
+/** Xem trước tài liệu (ảnh, PDF, Word/Excel) trong hộp thoại; dùng ở tab Tài liệu và ô Hóa đơn */
+function useDocPreview() {
+  const toast = useToast();
+  const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
+  const openPreview = async (v: any) => {
+    try {
+      const blob = await api.blob(`/documents/versions/${v.id}/download?inline=1`);
+      setPreview({ id: v.id, url: URL.createObjectURL(blob), name: v.originalName, mime: blob.type, blob, office: officeKind(v.originalName) });
+    } catch (e: any) {
+      toast(e.message, 'err');
+    }
+  };
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+  const previewModal = (
+  <Modal
+    open={!!preview}
+    onClose={() => setPreview(null)}
+    title={preview?.name ?? ''}
+    wide
+    xl={!!preview?.office}
+    footer={preview?.office ? <button className="btn-secondary" onClick={() => downloadFile(`/documents/versions/${preview.id}/download`, preview.name)}><Download className="size-4" /> Tải xuống</button> : undefined}
+  >
+    {preview && (preview.office ? <OfficePreview blob={preview.blob} kind={preview.office} /> : preview.mime.startsWith('image/') ? <img src={preview.url} alt={preview.name} className="mx-auto max-h-[70vh]" /> : <iframe src={preview.url} title={preview.name} className="h-[70vh] w-full rounded border border-line" />)}
+  </Modal>
+  );
+  return { openPreview, previewModal };
+}
+
+function InvoiceCard({ t }: { t: any }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo'>(null);
+  const { openPreview, previewModal } = useDocPreview();
+  const upload = useUploader(t.id);
+  const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`), enabled: !!t.hasDraftInvoice });
+  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none' | 'reject' | 'wrong'>(null);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const can = t.can;
-  const stage = t.orderStage as 'PRODUCTION' | 'AWAITING_INVOICE' | 'INVOICED';
-  const ready = stage === 'PRODUCTION' && t.status === 'COMPLETED';
-  const rank = ready ? 1 : { PRODUCTION: 0, AWAITING_INVOICE: 2, INVOICED: 3 }[stage];
+  const step = invoiceStep(t);
+  const drafts = ((docs.data ?? []) as any[]).filter((d) => d.isDraftInvoice);
+  const order = ['NO_DRAFT', 'PENDING', 'READY', 'DONE'] as const;
+  const rank = step === 'NOT_NEEDED' ? 4 : step === 'REJECTED' ? 1 : step ? order.indexOf(step as (typeof order)[number]) : -1;
   const steps = [
-    { label: 'Đang sản xuất', meta: null as string | null },
-    { label: ready ? 'Sản xuất xong, chưa chuyển kế toán' : 'Hoàn thành sản xuất', meta: t.productionDoneAt ? `${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : ready ? `Duyệt ${fDateTime(t.completedAt)}` : null },
-    { label: stage === 'AWAITING_INVOICE' && t.hasDraftInvoice ? 'Đã có hóa đơn nháp chờ ký' : 'Chờ xuất hóa đơn', meta: null },
-    { label: 'Đã xuất hóa đơn', meta: t.invoicedAt ? `${fDate(t.invoicedAt)}${t.invoiceNo ? ` · Số ${t.invoiceNo}` : ''}${t.invoicedByName ? ` · ${t.invoicedByName}` : ''}` : null },
+    { label: 'Chờ hóa đơn nháp', meta: t.productionDoneAt && rank >= 0 ? `Chuyển ${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : null },
+    { label: step === 'REJECTED' ? 'Cần sửa nháp' : 'Chờ duyệt nháp', meta: null as string | null },
+    { label: 'Sẵn sàng ký', meta: t.draftApprovedAt ? `Duyệt ${fDateTime(t.draftApprovedAt)} · ${t.draftApprovedByName ?? ''}` : null },
+    {
+      label: step === 'NOT_NEEDED' ? 'Không cần hóa đơn' : 'Đã xuất hóa đơn',
+      meta: t.invoicedAt ? `${fDate(t.invoicedAt)}${t.invoiceNo ? ` · Số ${t.invoiceNo}` : ''}${t.invoicedByName ? ` · ${t.invoicedByName}` : ''}` : null,
+    },
   ];
+  const refresh = (r?: any) => {
+    if (r) qc.setQueryData(['task', t.id], r);
+    else qc.invalidateQueries({ queryKey: ['task', t.id] });
+    for (const k of ['tasks', 'customers', 'invoice-count', 'documents']) qc.invalidateQueries({ queryKey: [k] });
+    qc.invalidateQueries({ queryKey: ['history', t.id] });
+  };
   const run = async (path: string, body: object, msg: string) => {
-    setBusy(true);
+    setBusy(path);
     setErr(null);
     try {
-      const r = await api.post(`/tasks/${t.id}/order/${path}`, body);
-      qc.setQueryData(['task', t.id], r);
-      qc.invalidateQueries({ queryKey: ['tasks'] });
-      qc.invalidateQueries({ queryKey: ['customers'] });
-      qc.invalidateQueries({ queryKey: ['invoice-count'] });
-      qc.invalidateQueries({ queryKey: ['history', t.id] });
+      refresh(await api.post(`/tasks/${t.id}/order/${path}`, body));
       toast(msg);
       setDlg(null);
-    } catch (e) {
-      setErr(e);
+    } catch (e: any) {
+      if (dlg) setErr(e);
+      else toast(e.message, 'err');
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+  const uploadDraft = async (files: FileList | null, documentId?: string) => {
+    if (!files?.length) return;
+    setBusy('upload');
+    try {
+      await upload(files[0], 'EXECUTION', documentId ? { documentId } : { draftInvoice: 'true', title: files[0].name });
+      toast(documentId ? 'Đã tải bản nháp mới, đang chờ duyệt lại' : 'Đã tải lên hóa đơn nháp, đang chờ duyệt');
+      refresh();
+    } catch (e: any) {
+      toast(e.message, 'err');
+    } finally {
+      setBusy(null);
     }
   };
   return (
-    <section className="card p-4" aria-label="Đơn hàng">
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="font-semibold text-ink">Đơn hàng</h2>
+    <section className="card p-4" aria-label="Hóa đơn">
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 className="font-semibold text-ink">Hóa đơn</h2>
         <CustomerTag c={t.customer} />
       </div>
       <div className="mb-3 text-sm">
         <div className="text-lead">{t.customer?.name}</div>
         <div className="text-xs text-muted">{[t.customer?.representative && `Đại diện: ${t.customer.representative}`, t.customer?.taxCode && `MST ${t.customer.taxCode}`].filter(Boolean).join(' · ')}</div>
-        {t.customer?.address && <div className="text-xs text-muted">{t.customer.address}</div>}
       </div>
-      <ol className="relative space-y-3 border-l border-line pl-4">
-        {steps.map((s, i) => {
-          const done = i < rank || (i === rank && stage === 'INVOICED');
-          const current = i === rank && stage !== 'INVOICED';
-          return (
-            <li key={s.label} className="relative">
-              <span className={clsx('absolute -left-[21px] top-1 size-2.5 rounded-full ring-2 ring-white', done ? 'bg-jade' : current ? 'bg-amber' : 'bg-line')} aria-hidden />
-              <div className={clsx('text-sm', done ? 'text-lead' : current ? 'font-semibold text-ink' : 'text-muted')}>
-                {s.label}{current && <span className="sr-only"> (hiện tại)</span>}
-              </div>
-              {s.meta && <div className="text-xs text-muted tabular">{s.meta}</div>}
-            </li>
-          );
-        })}
-      </ol>
+      {rank < 0 ? (
+        <p className="rounded-md bg-ink-50 px-3 py-2 text-sm text-muted">Việc đang làm. Duyệt hoàn thành xong sẽ tự chuyển sang kế toán làm hóa đơn.</p>
+      ) : (
+        <ol className="relative space-y-3 border-l border-line pl-4">
+          {steps.map((s, i) => {
+            const done = i < rank || (i === 3 && rank >= 3);
+            const current = i === rank && rank < 3;
+            if (i === 1 && rank === 4 && !t.hasDraftInvoice) return null;
+            return (
+              <li key={s.label} className="relative">
+                <span className={clsx('absolute -left-[21px] top-1 size-2.5 rounded-full ring-2 ring-white', done ? 'bg-jade' : current ? (step === 'REJECTED' ? 'bg-seal' : 'bg-amber') : 'bg-line')} aria-hidden />
+                <div className={clsx('text-sm', done ? 'text-lead' : current ? (step === 'REJECTED' ? 'font-semibold text-seal' : 'font-semibold text-ink') : 'text-muted')}>
+                  {s.label}{current && <span className="sr-only"> (hiện tại)</span>}
+                </div>
+                {s.meta && <div className="text-xs text-muted tabular">{s.meta}</div>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {drafts.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {drafts.map((d) => {
+            const v = d.versions[0];
+            return (
+              <li key={d.id} className="flex items-center gap-2 rounded-md border border-line bg-paper px-2.5 py-2 text-sm">
+                <FileText className="size-4 shrink-0 text-amber" aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{v.originalName}</span>
+                  <span className="block text-xs text-muted">Bản {v.versionNo} · {v.uploadedByName} · {fDateTime(v.uploadedAt)}</span>
+                </span>
+                {v.previewable && <button className="btn-ghost min-h-8 px-1.5" onClick={() => openPreview(v)} aria-label="Xem trước hóa đơn nháp" title="Xem trước"><Eye className="size-4" /></button>}
+                <button className="btn-ghost min-h-8 px-1.5" onClick={() => downloadFile(`/documents/versions/${v.id}/download`, v.originalName)} aria-label="Tải xuống hóa đơn nháp"><Download className="size-4" /></button>
+                {can.uploadDraftInvoice && (
+                  <label className="btn-ghost min-h-8 px-1.5 cursor-pointer" title="Tải bản nháp mới (cần duyệt lại)">
+                    <Upload className="size-4" /><span className="sr-only">Tải bản nháp mới</span>
+                    <input type="file" className="sr-only" onChange={(e) => { uploadDraft(e.target.files, d.id); e.target.value = ''; }} />
+                  </label>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {step === 'REJECTED' && (
+        <div className="mt-3 rounded-md border border-seal/30 bg-seal-50 px-3 py-2 text-sm text-seal" role="status">
+          <div className="font-medium">Yêu cầu sửa · {t.draftRejectedByName}</div>
+          <div className="text-lead">{t.draftRejectReason}</div>
+          <div className="mt-0.5 text-xs text-muted">{fDateTime(t.draftRejectedAt)} · kế toán tải bản đã sửa để duyệt lại</div>
+        </div>
+      )}
+      {t.draftApprovedAt && step !== 'DONE' && step !== 'NOT_NEEDED' && (
+        <p className="mt-2 flex items-center gap-1.5 text-sm text-jade"><CheckCircle2 className="size-4" /> Đã duyệt nháp: {t.draftApprovedByName}</p>
+      )}
       <div className="mt-4 flex flex-col gap-2">
-        {can.handoverProduction && <button className="btn-primary" onClick={() => setDlg('handover')}><Send className="size-4" /> Sản xuất xong, chuyển kế toán</button>}
-        {can.invoice && <button className="btn-success" onClick={() => { setInvoiceNo(''); setInvoiceDate(new Date().toISOString().slice(0, 10)); setErr(null); setDlg('invoice'); }}><FileText className="size-4" /> Xác nhận đã xuất hóa đơn</button>}
-        {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác xuất hóa đơn</button>}
-        {stage === 'AWAITING_INVOICE' && !can.invoice && <p className="text-center text-xs text-muted">{t.hasDraftInvoice ? 'Kế toán đã tải hóa đơn nháp, đang chờ ký.' : 'Đã chuyển phòng kế toán, đang chờ xuất hóa đơn.'}</p>}
+        {can.approveDraft && t.hasDraftInvoice && (
+          <button className="btn-success" disabled={!!busy} onClick={() => run('approve-draft', {}, 'Đã duyệt hóa đơn nháp, kế toán có thể ký')}>
+            {busy === 'approve-draft' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Duyệt hóa đơn nháp
+          </button>
+        )}
+        {can.uploadDraftInvoice && step === 'REJECTED' && drafts[0] && (
+          <label className={clsx('btn-primary cursor-pointer', busy && 'pointer-events-none opacity-60')}>
+            {busy === 'upload' ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải bản nháp đã sửa
+            <input type="file" className="sr-only" onChange={(e) => { uploadDraft(e.target.files, drafts[0].id); e.target.value = ''; }} />
+          </label>
+        )}
+        {can.rejectDraft && t.hasDraftInvoice && <button className="btn-secondary" onClick={() => setDlg('reject')}><Undo2 className="size-4" /> Yêu cầu sửa nháp</button>}
+        {can.uploadDraftInvoice && !t.hasDraftInvoice && (
+          <label className={clsx('btn-primary cursor-pointer', busy && 'pointer-events-none opacity-60')}>
+            {busy === 'upload' ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải hóa đơn nháp
+            <input type="file" className="sr-only" onChange={(e) => { uploadDraft(e.target.files); e.target.value = ''; }} />
+          </label>
+        )}
+        {can.invoice && step === 'READY' && (
+          <button className="btn-success" onClick={() => { setInvoiceNo(''); setInvoiceDate(new Date().toISOString().slice(0, 10)); setErr(null); setDlg('invoice'); }}><FileText className="size-4" /> Đã ký, xác nhận xuất hóa đơn</button>
+        )}
+        {can.invoice && !t.hasDraftInvoice && <button className="btn-ghost" onClick={() => { setErr(null); setDlg('none'); }}>Không cần hóa đơn</button>}
+        {can.handoverProduction && <button className="btn-secondary" onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị làm hóa đơn sớm</button>}
+        {can.reportWrongInvoice && <button className="btn-secondary text-seal" onClick={() => setDlg('wrong')}><AlertTriangle className="size-4" /> Báo hóa đơn sai</button>}
+        {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác</button>}
+        {step === 'NO_DRAFT' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán tải hóa đơn nháp.</p>}
+        {step === 'REJECTED' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán sửa và tải bản nháp mới.</p>}
+        {step === 'PENDING' && !can.approveDraft && <p className="text-center text-xs text-muted">Chờ người giao việc, người chịu trách nhiệm hoặc kế toán trưởng duyệt bản nháp.</p>}
+        {step === 'READY' && !can.invoice && <p className="text-center text-xs text-muted">Kế toán có thể ký và xuất hóa đơn.</p>}
       </div>
       <Modal
         open={dlg === 'handover'}
         onClose={() => setDlg(null)}
-        title="Sản xuất xong, chuyển kế toán"
-        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-primary" disabled={busy} onClick={() => run('handover', {}, 'Đã chuyển phòng kế toán')}>{busy && <Loader2 className="size-4 animate-spin" />} Chuyển kế toán</button></>}
+        title="Đề nghị làm hóa đơn sớm"
+        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-primary" disabled={!!busy} onClick={() => run('handover', {}, 'Đã báo kế toán')}>{busy && <Loader2 className="size-4 animate-spin" />} Gửi đề nghị</button></>}
       >
         <ErrorBox error={err} />
-        <p className="text-sm">Đơn hàng {t.code} của <b className="font-medium">{t.customer?.name}</b> sẽ chuyển sang <b className="font-medium">Chờ xuất hóa đơn</b>, cả phòng kế toán được thêm làm người phối hợp và nhận thông báo ngay.</p>
-        <p className="mt-2 text-sm text-muted">Khách hàng gộp nhiều đơn: chờ đủ đơn rồi mới chuyển, kế toán xuất một hóa đơn cho các đơn đó.</p>
+        <p className="text-sm">Việc {t.code} của <b className="font-medium">{t.customer?.name}</b> chưa xong nhưng cần hóa đơn trước. Kế toán được báo và thấy việc trong mục <b className="font-medium">Hóa đơn</b>; công việc vẫn tiếp tục như bình thường.</p>
+        <p className="mt-2 text-sm text-muted">Việc được duyệt hoàn thành sẽ tự sang kế toán, không cần bấm nút này.</p>
+      </Modal>
+      <Modal
+        open={dlg === 'none'}
+        onClose={() => setDlg(null)}
+        title="Không cần hóa đơn"
+        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-primary" disabled={!!busy} onClick={() => run('no-invoice', {}, 'Đã ghi nhận không cần hóa đơn')}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
+      >
+        <ErrorBox error={err} />
+        <p className="text-sm">Dùng cho việc không thu tiền, ví dụ bảo hành miễn phí. Việc {t.code} sẽ rời khỏi mục Hóa đơn.</p>
       </Modal>
       <Modal
         open={dlg === 'invoice'}
         onClose={() => setDlg(null)}
         title="Xác nhận đã xuất hóa đơn"
-        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-success" disabled={busy} onClick={() => run('invoiced', { invoiceNo: invoiceNo.trim() || undefined, invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined }, 'Đã ghi nhận xuất hóa đơn')}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
+        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-success" disabled={!!busy || !invoiceNo.trim()} onClick={() => run('invoiced', { invoiceNo: invoiceNo.trim(), invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined }, 'Đã ghi nhận xuất hóa đơn')}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
       >
         <div className="space-y-3">
           <ErrorBox error={err} />
-          <Field label="Số hóa đơn" hint="Không bắt buộc"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} /></Field>
+          <Field label="Số hóa đơn"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} autoFocus /></Field>
           <Field label="Ngày xuất hóa đơn"><input type="date" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
+          <p className="text-xs text-muted">Xuất chung một hóa đơn cho nhiều việc cùng khách: dùng mục Hóa đơn, tích chọn các việc.</p>
         </div>
       </Modal>
-      <ReasonDialog open={dlg === 'undo'} onClose={() => setDlg(null)} title="Hoàn tác xuất hóa đơn" label="Lý do" confirmLabel="Hoàn tác" onConfirm={(r) => run('undo-invoice', { reason: r }, 'Đơn đã quay lại Chờ xuất hóa đơn')} />
+      <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Yêu cầu sửa hóa đơn nháp" label="Sai ở đâu, cần sửa gì?" confirmLabel="Gửi kế toán" onConfirm={(r) => run('reject-draft', { reason: r }, 'Đã báo kế toán sửa hóa đơn nháp')} />
+      {previewModal}
+      <ReasonDialog open={dlg === 'wrong'} onClose={() => setDlg(null)} title="Báo hóa đơn đã ký bị sai" label="Sai ở đâu? Việc sẽ quay lại mục Hóa đơn để kế toán làm hóa đơn điều chỉnh hoặc thay thế, duyệt lại rồi ký số mới." tone="danger" confirmLabel="Gửi kế toán" onConfirm={(r) => run('report-wrong-invoice', { reason: r }, 'Đã báo kế toán làm lại hóa đơn')} />
+      <ReasonDialog open={dlg === 'undo'} onClose={() => setDlg(null)} title="Hoàn tác hóa đơn" label="Lý do" confirmLabel="Hoàn tác" onConfirm={(r) => run('undo-invoice', { reason: r }, 'Việc đã quay lại mục Hóa đơn')} />
     </section>
   );
 }

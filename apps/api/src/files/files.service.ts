@@ -10,6 +10,7 @@ import { badRequest, forbidden, notFound } from '../common/errors';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
+import { OrdersService } from '../orders/orders.service';
 import { TaskAccessService } from '../tasks/task-access.service';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -57,7 +58,7 @@ export interface UploadInput {
 @Injectable()
 export class FilesService {
   private root = path.resolve(process.env.STORAGE_DIR || './storage');
-  constructor(private prisma: PrismaService, private access: TaskAccessService, private settings: SettingsService, private audit: AuditService, private notifications: NotificationsService) {}
+  constructor(private prisma: PrismaService, private access: TaskAccessService, private settings: SettingsService, private audit: AuditService, private notifications: NotificationsService, private orders: OrdersService) {}
 
   private async sha256(file: string) {
     const h = createHash('sha256');
@@ -104,15 +105,16 @@ export class FilesService {
         parent = root;
         category = root.category;
       }
+      const draftInvoice = input.draftInvoice === 'true' || input.draftInvoice === '1' || (!!doc?.isDraftInvoice && !parent);
       const allowed =
+        (draftInvoice && category === 'EXECUTION' && !parent && acc.can.uploadDraftInvoice) ||
         (category === 'ASSIGNMENT' && acc.can.uploadAssignment) ||
         (category === 'EXECUTION' && acc.can.uploadExecution) ||
         (category === 'ACCEPTANCE' && acc.can.uploadAcceptance) ||
         (!!parent && acc.can.supplement);
       if (!allowed) throw forbidden('Bạn không có quyền tải lên loại tài liệu này ở trạng thái hiện tại');
-      const draftInvoice = input.draftInvoice === 'true' || input.draftInvoice === '1';
-      if (draftInvoice && (category !== 'EXECUTION' || !acc.task.orderStage || parent || doc))
-        throw badRequest('Chỉ đánh dấu hóa đơn nháp khi tải tài liệu thực hiện mới của đơn hàng');
+      if (draftInvoice && (category !== 'EXECUTION' || !acc.task.orderStage || parent || (doc && !doc.isDraftInvoice)))
+        throw badRequest('Chỉ đánh dấu hóa đơn nháp khi tải tài liệu thực hiện của việc có khách hàng');
       if (input.requirementId) {
         const req = await this.prisma.taskTypeRequiredDocument.findUnique({ where: { id: input.requirementId } });
         if (!req || req.taskTypeId !== acc.task.taskTypeId || req.category !== category) throw badRequest('Yêu cầu tài liệu không hợp lệ');
@@ -145,22 +147,14 @@ export class FilesService {
           },
         });
         await tx.document.update({ where: { id: doc.id }, data: { currentVersionId: v.id } });
+        if (draftInvoice) await this.orders.onDraftChanged(tx, taskId, user.id, true);
         await this.audit.log(
           { actorId: user.id, action: 'document.upload', entityType: 'document', entityId: doc.id, taskId, after: { name: info.original, version: v.versionNo, category, size: file.size, sha256: sha, ...(parent ? { supplementOf: parent.title } : {}), ...(draftInvoice ? { draftInvoice: true } : {}) }, meta },
           tx,
         );
         return v;
       });
-      if (draftInvoice) {
-        const rec = await this.prisma.taskParticipant.findMany({ where: { taskId, role: { in: ['OWNER', 'SUPERVISOR'] } }, select: { userId: true } });
-        await this.notifications.notify([acc.task.assignerId, ...rec.map((r) => r.userId)], {
-          type: 'TASK_STATUS_CHANGED',
-          title: `${acc.task.code} đã có hóa đơn nháp chờ ký`,
-          body: info.original,
-          taskId,
-          actorId: user.id,
-        });
-      }
+      if (draftInvoice) await this.orders.notifyDraftUploaded(taskId, user.id, info.original);
       if (parent && version.versionNo === 1) {
         // Báo cho người tải tài liệu gốc và những người đã góp ý tài liệu đó
         const commenters = await this.prisma.taskComment.findMany({ where: { documentId: parent.id, deletedAt: null }, select: { userId: true } });
@@ -225,7 +219,11 @@ export class FilesService {
     if (doc.createdBy !== user.id && !acc.can.edit) throw forbidden('Chỉ người tải lên hoặc người giao việc được xóa tài liệu');
     const now = new Date();
     // Xóa tài liệu gốc thì hồ sơ bổ sung bên dưới (chưa nộp nghiệm thu) cũng bị xóa
-    await this.prisma.document.updateMany({ where: { OR: [{ id: documentId }, { parentId: documentId, versions: { none: { submissionId: { not: null } } } }], deletedAt: null }, data: { deletedAt: now } });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.document.updateMany({ where: { OR: [{ id: documentId }, { parentId: documentId, versions: { none: { submissionId: { not: null } } } }], deletedAt: null }, data: { deletedAt: now } });
+      // Xóa bản nháp đã duyệt: cần duyệt lại bản nháp còn lại / bản mới
+      if (doc.isDraftInvoice) await this.orders.onDraftChanged(tx, doc.taskId, user.id, false);
+    });
     await this.audit.log({ actorId: user.id, action: 'document.delete', entityType: 'document', entityId: documentId, taskId: doc.taskId, before: { title: doc.title }, meta });
     return { ok: true };
   }
