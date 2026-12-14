@@ -13,6 +13,7 @@ import { canPromptInstall, enablePush, isInstalledApp, isSecure, onInstallChange
 import { connectSocket, subscribe } from '../lib/socket';
 import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
+import { useNewVersion } from '../lib/version';
 
 interface NavSub { to: string; label: string; badge?: number; active: boolean }
 interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string; children?: NavSub[]; match?: (path: string) => boolean }
@@ -219,6 +220,7 @@ export function Layout() {
       </header>
       <main className="mx-auto max-w-[1400px] px-4 py-5 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-6 lg:pb-10">
         <PushBanner />
+        <UpdateBanner />
         <Outlet />
         {org && loc.pathname === '/' && (
           <footer className="mt-10 border-t border-line pt-4 text-xs leading-relaxed text-muted">
@@ -456,5 +458,19 @@ function MenuLink({ to, icon, children, onClick }: { to: string; icon: ReactNode
     <Link to={to} onClick={onClick} className="flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-ink-50">
       {icon} {children}
     </Link>
+  );
+}
+
+/** Báo có phiên bản mới sau khi máy chủ được cập nhật; bấm để tải lại trang */
+function UpdateBanner() {
+  const hasNew = useNewVersion();
+  if (!hasNew) return null;
+  return (
+    <div className="fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-6" role="status">
+      <div className="flex items-center gap-3 rounded-lg bg-ink px-4 py-3 text-sm text-white shadow-lg">
+        <span>Đã có phiên bản mới của ứng dụng.</span>
+        <button type="button" className="rounded-md bg-white px-3 py-1.5 font-medium text-ink hover:bg-white/90 cursor-pointer" onClick={() => window.location.reload()}>Tải lại</button>
+      </div>
+    </div>
   );
 }
