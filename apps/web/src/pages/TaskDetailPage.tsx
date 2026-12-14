@@ -761,20 +761,71 @@ export function useDocPreview() {
   return { openPreview, previewModal };
 }
 
+/** Xác nhận xuất hóa đơn: bắt buộc số hóa đơn và file hóa đơn đã ký (dùng ở ô Hóa đơn và trang Hóa đơn) */
+export function SignedInvoiceDialog({ task, open, onClose, onDone }: { task: { id: string; title: string } | null; open: boolean; onClose: () => void; onDone: (updated: any) => void }) {
+  const upload = useUploader(task?.id ?? '');
+  const [invoiceNo, setInvoiceNo] = useState('');
+  const [invoiceDate, setInvoiceDate] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  useEffect(() => {
+    if (open) { setInvoiceNo(''); setInvoiceDate(new Date().toISOString().slice(0, 10)); setFile(null); setErr(null); }
+  }, [open]);
+  const submit = async () => {
+    if (!task || !file) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const up = await upload(file, 'EXECUTION', { signedInvoice: 'true', title: `Hóa đơn đã ký số ${invoiceNo.trim()}` });
+      const r = await api.post(`/tasks/${task.id}/order/invoiced`, { invoiceNo: invoiceNo.trim(), invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined, signedDocumentId: up.documentId });
+      onDone(r);
+    } catch (e) {
+      setErr(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Xác nhận đã xuất hóa đơn"
+      footer={<><button className="btn-secondary" onClick={onClose}>Hủy</button><button className="btn-success" disabled={busy || !invoiceNo.trim() || !file} onClick={submit}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
+    >
+      <div className="space-y-3">
+        <ErrorBox error={err} />
+        {task && <div className="text-sm font-medium text-ink">{task.title}</div>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Số hóa đơn"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} autoFocus /></Field>
+          <Field label="Ngày xuất hóa đơn"><input type="date" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
+        </div>
+        <Field label="Hóa đơn đã ký (bắt buộc)">
+          <label className={clsx('flex cursor-pointer items-center gap-2 rounded-md border border-dashed px-3 py-3 text-sm', file ? 'border-jade bg-jade-50 text-lead' : 'border-line text-muted hover:border-ink-100')}>
+            <Upload className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{file ? file.name : 'Chọn file hóa đơn đã ký (PDF, ảnh...)'}</span>
+            <input type="file" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
+        </Field>
+      </div>
+    </Modal>
+  );
+}
+
 function InvoiceCard({ t }: { t: any }) {
   const qc = useQueryClient();
   const toast = useToast();
   const { openPreview, previewModal } = useDocPreview();
   const upload = useUploader(t.id);
-  const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`), enabled: !!t.hasDraftInvoice });
+  const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`), enabled: !!t.hasDraftInvoice || !!t.invoiceDocumentId });
   const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none' | 'reject' | 'wrong'>(null);
-  const [invoiceNo, setInvoiceNo] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const can = t.can;
   const step = invoiceStep(t);
   const drafts = ((docs.data ?? []) as any[]).filter((d) => d.isDraftInvoice);
+  // Hóa đơn đã ký: bản hiện tại lên đầu, bản cũ (đã hoàn tác / báo sai) giữ lại để đối chiếu
+  const signedDocs = ((docs.data ?? []) as any[]).filter((d) => d.isSignedInvoice).sort((a, b) => (a.id === t.invoiceDocumentId ? -1 : b.id === t.invoiceDocumentId ? 1 : 0));
   const order = ['NO_DRAFT', 'PENDING', 'READY', 'DONE'] as const;
   const rank = step === 'NOT_NEEDED' ? 4 : step === 'REJECTED' ? 1 : step ? order.indexOf(step as (typeof order)[number]) : -1;
   const steps = [
@@ -849,6 +900,25 @@ function InvoiceCard({ t }: { t: any }) {
           })}
         </ol>
       )}
+      {signedDocs.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {signedDocs.map((d) => {
+            const v = d.versions[0];
+            const cur = d.id === t.invoiceDocumentId;
+            return (
+              <li key={d.id} className={clsx('flex items-center gap-2 rounded-md border px-2.5 py-2 text-sm', cur ? 'border-jade/40 bg-jade-50' : 'border-line bg-paper opacity-75')}>
+                <FileText className={clsx('size-4 shrink-0', cur ? 'text-jade' : 'text-muted')} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{cur ? 'Hóa đơn đã ký' : 'Hóa đơn đã ký (bản cũ, đã thay)'}</span>
+                  <span className="block truncate text-xs text-muted">{v.originalName} · {v.uploadedByName} · {fDateTime(v.uploadedAt)}</span>
+                </span>
+                {v.previewable && <button className="btn-ghost min-h-8 px-1.5" onClick={() => openPreview(v)} aria-label="Xem hóa đơn đã ký" title="Xem trước"><Eye className="size-4" /></button>}
+                <button className="btn-ghost min-h-8 px-1.5" onClick={() => downloadFile(`/documents/versions/${v.id}/download`, v.originalName)} aria-label="Tải xuống hóa đơn đã ký"><Download className="size-4" /></button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
       {drafts.length > 0 && (
         <ul className="mt-3 space-y-1.5">
           {drafts.map((d) => {
@@ -903,7 +973,7 @@ function InvoiceCard({ t }: { t: any }) {
           </label>
         )}
         {can.invoice && step === 'READY' && (
-          <button className="btn-success" onClick={() => { setInvoiceNo(''); setInvoiceDate(new Date().toISOString().slice(0, 10)); setErr(null); setDlg('invoice'); }}><FileText className="size-4" /> Đã ký, xác nhận xuất hóa đơn</button>
+          <button className="btn-success" onClick={() => setDlg('invoice')}><FileText className="size-4" /> Đã ký, xác nhận xuất hóa đơn</button>
         )}
         {can.invoice && !t.hasDraftInvoice && <button className="btn-ghost" onClick={() => { setErr(null); setDlg('none'); }}>Không cần hóa đơn</button>}
         {can.handoverProduction && <button className="btn-secondary" onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị làm hóa đơn sớm</button>}
@@ -933,19 +1003,7 @@ function InvoiceCard({ t }: { t: any }) {
         <ErrorBox error={err} />
         <p className="text-sm">Dùng cho việc không thu tiền, ví dụ bảo hành miễn phí. Việc {t.code} sẽ rời khỏi mục Hóa đơn.</p>
       </Modal>
-      <Modal
-        open={dlg === 'invoice'}
-        onClose={() => setDlg(null)}
-        title="Xác nhận đã xuất hóa đơn"
-        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-success" disabled={!!busy || !invoiceNo.trim()} onClick={() => run('invoiced', { invoiceNo: invoiceNo.trim(), invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined }, 'Đã ghi nhận xuất hóa đơn')}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
-      >
-        <div className="space-y-3">
-          <ErrorBox error={err} />
-          <Field label="Số hóa đơn"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} autoFocus /></Field>
-          <Field label="Ngày xuất hóa đơn"><input type="date" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
-          <p className="text-xs text-muted">Xuất chung một hóa đơn cho nhiều việc cùng khách: dùng mục Hóa đơn, tích chọn các việc.</p>
-        </div>
-      </Modal>
+      <SignedInvoiceDialog task={t} open={dlg === 'invoice'} onClose={() => setDlg(null)} onDone={(r) => { refresh(r); toast('Đã ghi nhận xuất hóa đơn'); setDlg(null); }} />
       <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Yêu cầu sửa hóa đơn nháp" label="Sai ở đâu, cần sửa gì?" confirmLabel="Gửi kế toán" onConfirm={(r) => run('reject-draft', { reason: r }, 'Đã báo kế toán sửa hóa đơn nháp')} />
       {previewModal}
       <ReasonDialog open={dlg === 'wrong'} onClose={() => setDlg(null)} title="Báo hóa đơn đã ký bị sai" label="Sai ở đâu? Việc sẽ quay lại mục Hóa đơn để kế toán làm hóa đơn điều chỉnh hoặc thay thế, duyệt lại rồi ký số mới." tone="danger" confirmLabel="Gửi kế toán" onConfirm={(r) => run('report-wrong-invoice', { reason: r }, 'Đã báo kế toán làm lại hóa đơn')} />

@@ -636,7 +636,7 @@ export class TasksService {
         data.customerId = dto.customerId;
         if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
       } else {
-        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null });
+        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, invoiceDocumentId: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null });
       }
       changes.customerId = { from: before.customerId, to: dto.customerId };
     }

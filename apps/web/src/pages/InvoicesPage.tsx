@@ -8,7 +8,7 @@ import { CustomerTag, Empty, ErrorBox, Field, InvoiceStepBadge, Modal, PageHeade
 import { api } from '../lib/api';
 import { fDate, invoiceStep } from '../lib/format';
 import { Paged, TaskListItem } from '../lib/types';
-import { useDocPreview } from './TaskDetailPage';
+import { SignedInvoiceDialog, useDocPreview } from './TaskDetailPage';
 import { useCustomers, useRefData } from './TaskListPage';
 
 /** Các tab theo bước hóa đơn; "done" là hóa đơn đã xong trong tháng */
@@ -54,8 +54,6 @@ export function InvoicesPage() {
   const [dlg, setDlg] = useState<TaskListItem | null>(null);
   const { openPreview, previewModal } = useDocPreview();
   const [noInv, setNoInv] = useState<TaskListItem | null>(null);
-  const [invoiceNo, setInvoiceNo] = useState('');
-  const [invoiceDate, setInvoiceDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
 
@@ -88,15 +86,16 @@ export function InvoicesPage() {
   const previewDraft = async (t: TaskListItem) => {
     try {
       const docs = await api.get<any[]>(`/tasks/${t.id}/documents`);
-      const v = docs.find((d) => d.isDraftInvoice)?.versions?.[0];
+      // Đã xuất: xem hóa đơn đã ký; còn lại: bản nháp mới nhất
+      const v = (docs.find((d) => d.id === t.invoiceDocumentId) ?? docs.find((d) => d.isDraftInvoice))?.versions?.[0];
       if (v) openPreview(v);
       else toast('Chưa có hóa đơn nháp', 'err');
     } catch (e: any) {
       toast(e.message, 'err');
     }
   };
-  const eye = (t: TaskListItem) => t.hasDraftInvoice && (
-    <button className="btn-ghost min-h-8 px-1.5" onClick={(e) => { e.stopPropagation(); previewDraft(t); }} title="Xem hóa đơn nháp" aria-label={`Xem hóa đơn nháp ${t.code}`}><Eye className="size-4" /></button>
+  const eye = (t: TaskListItem) => (t.hasDraftInvoice || t.invoiceDocumentId) && (
+    <button className="btn-ghost min-h-8 px-1.5" onClick={(e) => { e.stopPropagation(); previewDraft(t); }} title={t.invoiceDocumentId ? 'Xem hóa đơn đã ký' : 'Xem hóa đơn nháp'} aria-label={`Xem hóa đơn ${t.code}`}><Eye className="size-4" /></button>
   );
 
   const afterChange = (msg: string) => {
@@ -104,27 +103,7 @@ export function InvoicesPage() {
     toast(msg);
   };
 
-  const openInvoice = (t: TaskListItem) => {
-    setInvoiceNo('');
-    setInvoiceDate(new Date().toISOString().slice(0, 10));
-    setErr(null);
-    setDlg(t);
-  };
-
-  const submitBatch = async () => {
-    if (!dlg) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await api.post(`/tasks/${dlg.id}/order/invoiced`, { invoiceNo: invoiceNo.trim(), invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined });
-      setDlg(null);
-      afterChange('Đã ghi nhận xuất hóa đơn');
-    } catch (e) {
-      setErr(e);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const openInvoice = (t: TaskListItem) => setDlg(t);
 
   const submitNoInvoice = async () => {
     if (!noInv) return;
@@ -225,21 +204,7 @@ export function InvoicesPage() {
           </div>
         )}
       </div>
-      <Modal
-        open={!!dlg}
-        onClose={() => setDlg(null)}
-        title="Xác nhận đã xuất hóa đơn"
-        footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-success" disabled={busy || !invoiceNo.trim()} onClick={submitBatch}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
-      >
-        <div className="space-y-3">
-          <ErrorBox error={err} />
-          <div className="text-sm"><div className="font-medium text-ink">{dlg?.title}</div><CustomerTag c={dlg?.customer} full />{dlg?.customer?.taxCode && <span className="text-muted"> · MST {dlg.customer.taxCode}</span>}</div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Số hóa đơn"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} autoFocus /></Field>
-            <Field label="Ngày xuất hóa đơn"><input type="date" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
-          </div>
-        </div>
-      </Modal>
+      <SignedInvoiceDialog task={dlg} open={!!dlg} onClose={() => setDlg(null)} onDone={() => { setDlg(null); afterChange('Đã ghi nhận xuất hóa đơn'); }} />
       <Modal
         open={!!noInv}
         onClose={() => setNoInv(null)}
