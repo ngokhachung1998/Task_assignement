@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  AlertTriangle, ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
+  AlertTriangle, ArrowLeft, ArrowLeftRight, Ban, Check, CheckCircle2, CornerDownRight, Download, FilePlus2, MessageSquare, Eye, EyeOff, FileText, Loader2, MessageCircle, Pause, Pencil, Play, RotateCcw, Send, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -22,10 +22,15 @@ export function TaskDetailPage() {
   const id = p.id ?? p.view;
   const q = useQuery({ queryKey: ['task', id], queryFn: () => api.get(`/tasks/${id}`) });
   const [tab, setTab] = useState<TabKey>('content');
+  const nav = useNavigate();
+  // Quay lại trang trước (giữ nguyên bộ lọc, tab); mở trực tiếp bằng link thì về danh sách Công việc
+  const back = () => ((window.history.state?.idx ?? 0) > 0 ? nav(-1) : nav('/tasks/assigned'));
   if (q.isLoading) return <Spinner />;
   if (q.error) return <div className="card p-6"><ErrorBox error={q.error} /><Link to="/" className="btn-secondary mt-4">Về Dashboard</Link></div>;
   const t = q.data;
   return (
+    <>
+    <button type="button" onClick={back} className="btn-ghost mb-3 -ml-2 min-h-9 px-2 text-sm text-muted hover:text-ink"><ArrowLeft className="size-4" /> Quay lại</button>
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-5">
         <header className="card relative overflow-hidden p-5">
@@ -77,6 +82,7 @@ export function TaskDetailPage() {
         <PeopleCard t={t} />
       </aside>
     </div>
+    </>
   );
 }
 
