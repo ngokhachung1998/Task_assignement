@@ -1,13 +1,14 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { differenceInCalendarDays } from 'date-fns';
-import { Check, Loader2, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Check, Eye, Loader2, Search } from 'lucide-react';
+import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { CustomerTag, Empty, ErrorBox, Field, InvoiceStepBadge, Modal, PageHeader, Spinner, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { fDate, invoiceStep } from '../lib/format';
 import { Paged, TaskListItem } from '../lib/types';
+import { useDocPreview } from './TaskDetailPage';
 import { useCustomers, useRefData } from './TaskListPage';
 
 /** Các tab theo bước hóa đơn; "done" là hóa đơn đã xong trong tháng */
@@ -50,8 +51,8 @@ export function InvoicesPage() {
   const tab = TABS.find((x) => x.k === rawTab) ?? TABS[0];
   const done = tab.k === 'done';
   const [search, setSearch] = useState(sp.get('search') ?? '');
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [dlg, setDlg] = useState<null | { ids: string[]; customer: TaskListItem['customer'] }>(null);
+  const [dlg, setDlg] = useState<TaskListItem | null>(null);
+  const { openPreview, previewModal } = useDocPreview();
   const [noInv, setNoInv] = useState<TaskListItem | null>(null);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
@@ -74,7 +75,6 @@ export function InvoicesPage() {
     },
     refetchInterval: 60000,
   });
-  useEffect(() => setSelected(new Set()), [tab.k, sp]);
 
   const set = (k: string, v?: string) => {
     const n = new URLSearchParams(sp);
@@ -84,35 +84,31 @@ export function InvoicesPage() {
     setSp(n);
   };
 
-  // Gom theo khách hàng; khách có việc chờ lâu nhất lên đầu
-  const groups = useMemo(() => {
-    const m = new Map<string, { customer: TaskListItem['customer']; items: TaskListItem[] }>();
-    for (const t of q.data?.items ?? []) {
-      const k = t.customer?.id ?? '-';
-      if (!m.has(k)) m.set(k, { customer: t.customer, items: [] });
-      m.get(k)!.items.push(t);
+  /** Xem nhanh bản mới nhất của hóa đơn nháp */
+  const previewDraft = async (t: TaskListItem) => {
+    try {
+      const docs = await api.get<any[]>(`/tasks/${t.id}/documents`);
+      const v = docs.find((d) => d.isDraftInvoice)?.versions?.[0];
+      if (v) openPreview(v);
+      else toast('Chưa có hóa đơn nháp', 'err');
+    } catch (e: any) {
+      toast(e.message, 'err');
     }
-    return [...m.values()];
-  }, [q.data]);
-
-  const toggle = (ids: string[], on: boolean) =>
-    setSelected((s) => {
-      const n = new Set(s);
-      for (const id of ids) (on ? n.add(id) : n.delete(id));
-      return n;
-    });
+  };
+  const eye = (t: TaskListItem) => t.hasDraftInvoice && (
+    <button className="btn-ghost min-h-8 px-1.5" onClick={(e) => { e.stopPropagation(); previewDraft(t); }} title="Xem hóa đơn nháp" aria-label={`Xem hóa đơn nháp ${t.code}`}><Eye className="size-4" /></button>
+  );
 
   const afterChange = (msg: string) => {
     for (const k of ['tasks', 'invoice-count', 'customers']) qc.invalidateQueries({ queryKey: [k] });
-    setSelected(new Set());
     toast(msg);
   };
 
-  const openBatch = (ids: string[], customer: TaskListItem['customer']) => {
+  const openInvoice = (t: TaskListItem) => {
     setInvoiceNo('');
     setInvoiceDate(new Date().toISOString().slice(0, 10));
     setErr(null);
-    setDlg({ ids, customer });
+    setDlg(t);
   };
 
   const submitBatch = async () => {
@@ -120,9 +116,9 @@ export function InvoicesPage() {
     setBusy(true);
     setErr(null);
     try {
-      await api.post('/tasks/invoice-batch', { taskIds: dlg.ids, invoiceNo: invoiceNo.trim(), invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined });
+      await api.post(`/tasks/${dlg.id}/order/invoiced`, { invoiceNo: invoiceNo.trim(), invoicedAt: invoiceDate ? new Date(`${invoiceDate}T12:00:00`).toISOString() : undefined });
       setDlg(null);
-      afterChange(dlg.ids.length > 1 ? `Đã ghi nhận 1 hóa đơn cho ${dlg.ids.length} việc` : 'Đã ghi nhận xuất hóa đơn');
+      afterChange('Đã ghi nhận xuất hóa đơn');
     } catch (e) {
       setErr(e);
     } finally {
@@ -144,8 +140,6 @@ export function InvoicesPage() {
       setBusy(false);
     }
   };
-
-  const dlgTasks = dlg ? (q.data?.items ?? []).filter((t) => dlg.ids.includes(t.id)) : [];
 
   return (
     <>
@@ -188,7 +182,7 @@ export function InvoicesPage() {
                   <tr key={t.id} className="cursor-pointer hover:bg-ink-50/50" onClick={() => nav(`/tasks/${t.id}`)}>
                     <td className="td"><Link to={`/tasks/${t.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{t.title}</Link><div className="text-xs text-muted tabular">{t.code} · {t.taskType.name}</div></td>
                     <td className="td"><CustomerTag c={t.customer} full /></td>
-                    <td className="td tabular">{t.noInvoice ? <span className="text-muted">Không cần hóa đơn</span> : t.invoiceNo}</td>
+                    <td className="td tabular"><span className="inline-flex items-center gap-1">{t.noInvoice ? <span className="text-muted">Không cần hóa đơn</span> : t.invoiceNo}{eye(t)}</span></td>
                     <td className="td tabular">{fDate(t.invoicedAt)}</td>
                   </tr>
                 ))}
@@ -199,56 +193,34 @@ export function InvoicesPage() {
           <div className="overflow-x-auto">
             <table className="w-full">
               <thead>
-                <tr><th className="th w-10"><span className="sr-only">Chọn</span></th><th className="th">Công việc</th><th className="th">Hàng hóa / nội dung</th><th className="th">Sang hóa đơn</th><th className="th">Đã chờ</th><th className="th">Hóa đơn</th><th className="th"><span className="sr-only">Thao tác</span></th></tr>
+                <tr><th className="th">Công việc</th><th className="th">Khách hàng</th><th className="th">Hàng hóa / nội dung</th><th className="th">Sang hóa đơn</th><th className="th">Đã chờ</th><th className="th">Hóa đơn</th><th className="th"><span className="sr-only">Thao tác</span></th></tr>
               </thead>
-              {groups.map((g) => {
-                const ids = g.items.map((t) => t.id);
-                const picked = ids.filter((id) => selected.has(id));
-                const all = picked.length === ids.length;
-                return (
-                  <tbody key={g.customer?.id ?? '-'}>
-                    <tr className="bg-ink-50/60">
-                      <td className="td border-t-2 border-ink-100">
-                        <input type="checkbox" className="size-4 accent-ink" checked={all} ref={(el) => { if (el) el.indeterminate = picked.length > 0 && !all; }} onChange={(e) => toggle(ids, e.target.checked)} aria-label={`Chọn mọi việc của ${g.customer?.name}`} />
+              <tbody>
+                {q.data.items.map((t) => {
+                  const d = waitDays(t);
+                  const step = invoiceStep(t);
+                  return (
+                    <tr key={t.id} className="cursor-pointer hover:bg-ink-50/40" onClick={() => nav(`/tasks/${t.id}`)}>
+                      <td className="td max-w-sm">
+                        <Link to={`/tasks/${t.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{t.title}</Link>
+                        <div className="text-xs text-muted tabular">{t.code} · {t.taskType.name}{t.status !== 'COMPLETED' && ' · việc chưa xong'}</div>
                       </td>
-                      <td className="td border-t-2 border-ink-100" colSpan={4}>
-                        <span className="inline-flex flex-wrap items-center gap-2">
-                          <CustomerTag c={g.customer} />
-                          <span className="font-semibold text-ink">{g.customer?.name}</span>
-                          <span className="text-xs text-muted">{g.customer?.taxCode ? `MST ${g.customer.taxCode} · ` : ''}{g.items.length} việc</span>
-                        </span>
+                      <td className="td max-w-56">
+                        <CustomerTag c={t.customer} full />
+                        {t.customer?.taxCode && <div className="mt-0.5 text-xs text-muted tabular">MST {t.customer.taxCode}</div>}
                       </td>
-                      <td className="td border-t-2 border-ink-100 text-right" colSpan={2}>
-                        {picked.length > 0 ? (
-                          <button className="btn-success min-h-9" onClick={() => openBatch(picked, g.customer)}><Check className="size-4" /> {picked.length > 1 ? `Xuất 1 hóa đơn cho ${picked.length} việc` : 'Xác nhận xuất hóa đơn'}</button>
-                        ) : (
-                          <span className="text-xs text-muted">Tích chọn việc để xuất hóa đơn</span>
-                        )}
+                      <td className="td max-w-xs"><ItemsSummary items={t.items} /></td>
+                      <td className="td whitespace-nowrap tabular">{fDate(t.productionDoneAt)}</td>
+                      <td className="td">{d !== null && <span className={clsx('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', d > 5 ? 'bg-seal-50 text-seal' : d >= 2 ? 'bg-amber-50 text-amber' : 'bg-ink-50 text-muted')}>{d === 0 ? 'Hôm nay' : `${d} ngày`}</span>}</td>
+                      <td className="td"><span className="inline-flex items-center gap-1"><InvoiceStepBadge t={t} />{eye(t)}</span></td>
+                      <td className="td whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                        {step === 'READY' && <button className="btn-success min-h-8 px-2 text-xs" onClick={() => openInvoice(t)}><Check className="size-4" /> Đã ký, xuất hóa đơn</button>}
+                        {step === 'NO_DRAFT' && <button className="btn-ghost min-h-8 px-2 text-xs" onClick={() => { setErr(null); setNoInv(t); }}>Không cần hóa đơn</button>}
                       </td>
                     </tr>
-                    {g.items.map((t) => {
-                      const d = waitDays(t);
-                      const step = invoiceStep(t);
-                      return (
-                        <tr key={t.id} className="hover:bg-ink-50/40">
-                          <td className="td"><input type="checkbox" className="size-4 accent-ink" checked={selected.has(t.id)} onChange={(e) => toggle([t.id], e.target.checked)} aria-label={`Chọn ${t.code}`} /></td>
-                          <td className="td max-w-sm">
-                            <Link to={`/tasks/${t.id}`} className="font-medium text-ink hover:underline">{t.title}</Link>
-                            <div className="text-xs text-muted tabular">{t.code} · {t.taskType.name}{t.status !== 'COMPLETED' && ' · việc chưa xong'}</div>
-                          </td>
-                          <td className="td max-w-xs"><ItemsSummary items={t.items} /></td>
-                          <td className="td whitespace-nowrap tabular">{fDate(t.productionDoneAt)}</td>
-                          <td className="td">{d !== null && <span className={clsx('rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap', d > 5 ? 'bg-seal-50 text-seal' : d >= 2 ? 'bg-amber-50 text-amber' : 'bg-ink-50 text-muted')}>{d === 0 ? 'Hôm nay' : `${d} ngày`}</span>}</td>
-                          <td className="td"><InvoiceStepBadge t={t} /></td>
-                          <td className="td text-right">
-                            {step === 'NO_DRAFT' && <button className="btn-ghost min-h-8 px-2 text-xs" onClick={() => { setErr(null); setNoInv(t); }}>Không cần hóa đơn</button>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                );
-              })}
+                  );
+                })}
+              </tbody>
             </table>
           </div>
         )}
@@ -256,20 +228,16 @@ export function InvoicesPage() {
       <Modal
         open={!!dlg}
         onClose={() => setDlg(null)}
-        title={dlg && dlg.ids.length > 1 ? `Xác nhận đã xuất hóa đơn cho ${dlg.ids.length} việc` : 'Xác nhận đã xuất hóa đơn'}
+        title="Xác nhận đã xuất hóa đơn"
         footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-success" disabled={busy || !invoiceNo.trim()} onClick={submitBatch}>{busy && <Loader2 className="size-4 animate-spin" />} Xác nhận</button></>}
       >
         <div className="space-y-3">
           <ErrorBox error={err} />
-          <div className="text-sm"><CustomerTag c={dlg?.customer} full />{dlg?.customer?.taxCode && <span className="text-muted"> · MST {dlg.customer.taxCode}</span>}</div>
-          <ul className="divide-y divide-line rounded-md border border-line text-sm">
-            {dlgTasks.map((t) => <li key={t.id} className="flex justify-between gap-3 px-3 py-2"><span className="font-medium text-ink">{t.title}</span><InvoiceStepBadge t={t} /></li>)}
-          </ul>
+          <div className="text-sm"><div className="font-medium text-ink">{dlg?.title}</div><CustomerTag c={dlg?.customer} full />{dlg?.customer?.taxCode && <span className="text-muted"> · MST {dlg.customer.taxCode}</span>}</div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Số hóa đơn"><input className="input tabular" value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} maxLength={50} autoFocus /></Field>
             <Field label="Ngày xuất hóa đơn"><input type="date" className="input" value={invoiceDate} onChange={(e) => setInvoiceDate(e.target.value)} /></Field>
           </div>
-          <p className="text-xs text-muted">Cần ít nhất một hóa đơn nháp đã được duyệt trong các việc đã chọn.</p>
         </div>
       </Modal>
       <Modal
@@ -281,6 +249,7 @@ export function InvoicesPage() {
         <ErrorBox error={err} />
         <p className="text-sm">Việc <b className="font-medium">{noInv?.title}</b> không thu tiền (ví dụ bảo hành miễn phí) và sẽ rời khỏi mục Hóa đơn.</p>
       </Modal>
+      {previewModal}
     </>
   );
 }
