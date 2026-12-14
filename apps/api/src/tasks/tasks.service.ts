@@ -411,7 +411,8 @@ export class TasksService {
       const draft: Prisma.TaskWhereInput = { documents: { some: { isDraftInvoice: true, deletedAt: null } } };
       if (q.invoiceDraft === 'NONE') and.push({ NOT: draft });
       else if (q.invoiceDraft === 'HAS') and.push(draft);
-      else if (q.invoiceDraft === 'PENDING') and.push(draft, { draftApprovedAt: null });
+      else if (q.invoiceDraft === 'PENDING') and.push(draft, { draftApprovedAt: null, draftRejectedAt: null });
+      else if (q.invoiceDraft === 'REJECTED') and.push(draft, { draftRejectedAt: { not: null } });
       else and.push(draft, { draftApprovedAt: { not: null } });
     }
     if (q.orderStage === 'ORDER') and.push({ customerId: { not: null } });
@@ -507,7 +508,7 @@ export class TasksService {
     });
     const steps = (t.approvalSteps as unknown as ApprovalStepSnapshot[]) ?? [];
     const userIds = [
-      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : []), ...(t.draftApprovedBy ? [t.draftApprovedBy] : [])]),
+      ...new Set([...steps.map((s) => s.approverId), ...t.submissions.flatMap((s) => [s.submittedBy, ...s.decisions.map((d) => d.approverId)]), ...t.watchers.map((w) => w.userId), ...(t.productionDoneBy ? [t.productionDoneBy] : []), ...(t.invoicedBy ? [t.invoicedBy] : []), ...(t.draftApprovedBy ? [t.draftApprovedBy] : []), ...(t.draftRejectedBy ? [t.draftRejectedBy] : [])]),
     ];
     const names = new Map((await this.prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, fullName: true } })).map((u) => [u.id, u.fullName]));
     const targetNames = await this.targetNames(t.targets);
@@ -522,6 +523,7 @@ export class TasksService {
       productionDoneByName: t.productionDoneBy ? names.get(t.productionDoneBy) : t.productionDoneAt ? 'Tự động khi được duyệt' : undefined,
       invoicedByName: t.invoicedBy ? names.get(t.invoicedBy) : undefined,
       draftApprovedByName: t.draftApprovedBy ? names.get(t.draftApprovedBy) : undefined,
+      draftRejectedByName: t.draftRejectedBy ? names.get(t.draftRejectedBy) : undefined,
       targets: t.targets.map((x) => ({ ...x, name: targetNames.get(x.targetId) })),
       submissions: t.submissions.map((s) => ({
         ...s,
@@ -596,7 +598,7 @@ export class TasksService {
         data.customerId = dto.customerId;
         if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
       } else {
-        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false });
+        Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null });
       }
       changes.customerId = { from: before.customerId, to: dto.customerId };
     }

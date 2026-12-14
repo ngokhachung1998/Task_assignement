@@ -39,15 +39,15 @@ export function InvoiceStepBadge({ t, prefix }: { t: Parameters<typeof invoiceSt
  * Một cột trạng thái chung cho mọi loại việc: việc có khách hàng đã duyệt hoàn thành
  * hiện "Chờ hóa đơn" cho tới khi kế toán xuất hóa đơn (hoặc xác nhận không cần).
  */
-export function TaskStatusCell({ t }: { t: { status: TaskStatus; isRework?: boolean; orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; noInvoice?: boolean; invoiceNo?: string | null } }) {
+export function TaskStatusCell({ t }: { t: { status: TaskStatus; isRework?: boolean; orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; draftRejectedAt?: string | null; noInvoice?: boolean; invoiceNo?: string | null } }) {
   const step = invoiceStep(t);
-  if (t.status === 'COMPLETED' && (step === 'NO_DRAFT' || step === 'PENDING' || step === 'READY')) {
+  if (t.status === 'COMPLETED' && (step === 'NO_DRAFT' || step === 'PENDING' || step === 'REJECTED' || step === 'READY')) {
     return (
       <span className="inline-flex flex-col items-start gap-1">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber">
           <span className="size-1.5 rounded-full bg-amber" aria-hidden />Chờ hóa đơn
         </span>
-        <span className="text-xs text-muted">{INVOICE_STEP[step].label}</span>
+        <span className={clsx('text-xs', step === 'REJECTED' ? 'font-medium text-seal' : 'text-muted')}>{INVOICE_STEP[step].label}</span>
       </span>
     );
   }

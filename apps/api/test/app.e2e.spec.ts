@@ -891,6 +891,32 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(t.body.draftApprovedByName).toBe('Hoàng Văn Cường');
   });
 
+  it('nháp sai: yêu cầu kế toán sửa (ghi lý do), kế toán tải bản mới thì chờ duyệt lại', async () => {
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/reject-draft`, { reason: 'Sai mã số thuế' })).status).toBe(403);
+    expect((await as('tp.kinhdoanh').post(`/tasks/${orderId}/order/reject-draft`, {})).status).toBe(400);
+    const r = await as('tp.kinhdoanh').post(`/tasks/${orderId}/order/reject-draft`, { reason: 'Sai mã số thuế' });
+    expect(r.status).toBe(200);
+    expect(r.body.draftApprovedAt).toBeNull();
+    expect(r.body.draftRejectReason).toBe('Sai mã số thuế');
+    expect(r.body.draftRejectedByName).toBe('Đặng Thu Hà');
+    expect(r.body.can.approveDraft).toBe(false);
+    expect(r.body.can.rejectDraft).toBe(false);
+    const n = await prisma.notification.findFirst({ where: { taskId: orderId, recipientId: ids['nv.lan'], type: 'ORDER_DRAFT_REJECTED' } });
+    expect(n?.body).toMatch(/Sai mã số thuế/);
+    expect(await prisma.taskComment.count({ where: { taskId: orderId, content: { contains: 'Sai mã số thuế' }, documentId: { not: null } } })).toBe(1);
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=REJECTED')).body.items.map((x: any) => x.id)).toContain(orderId);
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=PENDING')).body.items.map((x: any) => x.id)).not.toContain(orderId);
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' })).status).toBe(400);
+    const docs = await as('nv.lan').get(`/tasks/${orderId}/documents`);
+    const draft = docs.body.find((x: any) => x.isDraftInvoice);
+    await upDoc('nv.lan', orderId, { category: 'EXECUTION', documentId: draft.id }).expect(201);
+    const t = await as('nv.lan').get(`/tasks/${orderId}`);
+    expect(t.body.draftRejectedAt).toBeNull();
+    expect(t.body.draftRejectReason).toBeNull();
+    expect((await as('nv.lan').get('/tasks?view=invoice&invoiceDraft=PENDING')).body.items.map((x: any) => x.id)).toContain(orderId);
+    await as('nv.nam').post(`/tasks/${orderId}/order/approve-draft`).expect(200);
+  });
+
   it('chỉ kế toán xác nhận đã xuất hóa đơn (bắt buộc số hóa đơn); có thể hoàn tác', async () => {
     expect((await as('nv.nam').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' })).status).toBe(403);
     expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, {})).status).toBe(400);

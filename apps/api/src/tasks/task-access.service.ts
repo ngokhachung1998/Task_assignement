@@ -44,6 +44,8 @@ export interface TaskCan {
   uploadDraftInvoice: boolean;
   /** Duyệt hóa đơn nháp: người giao, người chịu trách nhiệm hoặc kế toán trưởng */
   approveDraft: boolean;
+  /** Yêu cầu kế toán sửa hóa đơn nháp (cùng những người được duyệt) */
+  rejectDraft: boolean;
   /** Đơn hàng: kế toán xác nhận đã xuất hóa đơn / hoàn tác */
   invoice: boolean;
   undoInvoice: boolean;
@@ -93,6 +95,9 @@ export class TaskAccessService {
     // Đơn hàng đã chuyển kế toán: thành viên phòng kế toán được đẩy tài liệu thực hiện (hóa đơn, chứng từ...)
     const accountingWork = isAccountant && atAccounting && s !== 'CANCELLED';
 
+    const draftReviewer =
+      !!task.orderStage && (isAssigner || isOwner || editAny || (isAccountant && (await this.scope.chiefAccountantId()) === user.id));
+
     const can: TaskCan = {
       view,
       edit: view && open && (isAssigner || editAny),
@@ -119,9 +124,8 @@ export class TaskAccessService {
       supplement: view && ((open && (isAssigner || editAny || worker)) || accountingWork),
       handoverProduction: view && task.orderStage === 'PRODUCTION' && s !== 'CANCELLED' && s !== 'COMPLETED' && (worker || controller),
       uploadDraftInvoice: view && !!task.orderStage && task.orderStage !== 'INVOICED' && s !== 'CANCELLED' && (isAccountant || editAny),
-      approveDraft:
-        view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftApprovedAt &&
-        (isAssigner || isOwner || editAny || (isAccountant && (await this.scope.chiefAccountantId()) === user.id)),
+      approveDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftApprovedAt && !task.draftRejectedAt && draftReviewer,
+      rejectDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftRejectedAt && draftReviewer,
       invoice: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && (isAccountant || editAny),
       undoInvoice: view && task.orderStage === 'INVOICED' && (isAccountant || editAny),
     };

@@ -43,6 +43,7 @@ export interface TaskListItem {
   /** Đã có hóa đơn nháp */
   hasDraftInvoice?: boolean;
   draftApprovedAt?: string | null;
+  draftRejectedAt?: string | null;
   invoiceNo?: string | null;
   invoicedAt?: string | null;
   noInvoice?: boolean;

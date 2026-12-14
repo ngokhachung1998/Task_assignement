@@ -756,7 +756,7 @@ function InvoiceCard({ t }: { t: any }) {
   const toast = useToast();
   const upload = useUploader(t.id);
   const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`), enabled: !!t.hasDraftInvoice });
-  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none'>(null);
+  const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none' | 'reject'>(null);
   const [invoiceNo, setInvoiceNo] = useState('');
   const [invoiceDate, setInvoiceDate] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
@@ -765,10 +765,10 @@ function InvoiceCard({ t }: { t: any }) {
   const step = invoiceStep(t);
   const drafts = ((docs.data ?? []) as any[]).filter((d) => d.isDraftInvoice);
   const order = ['NO_DRAFT', 'PENDING', 'READY', 'DONE'] as const;
-  const rank = step === 'NOT_NEEDED' ? 4 : step ? order.indexOf(step as (typeof order)[number]) : -1;
+  const rank = step === 'NOT_NEEDED' ? 4 : step === 'REJECTED' ? 1 : step ? order.indexOf(step as (typeof order)[number]) : -1;
   const steps = [
     { label: 'Chờ hóa đơn nháp', meta: t.productionDoneAt && rank >= 0 ? `Chuyển ${fDateTime(t.productionDoneAt)}${t.productionDoneByName ? ` · ${t.productionDoneByName}` : ''}` : null },
-    { label: 'Chờ duyệt nháp', meta: null as string | null },
+    { label: step === 'REJECTED' ? 'Cần sửa nháp' : 'Chờ duyệt nháp', meta: null as string | null },
     { label: 'Sẵn sàng ký', meta: t.draftApprovedAt ? `Duyệt ${fDateTime(t.draftApprovedAt)} · ${t.draftApprovedByName ?? ''}` : null },
     {
       label: step === 'NOT_NEEDED' ? 'Không cần hóa đơn' : 'Đã xuất hóa đơn',
@@ -800,7 +800,7 @@ function InvoiceCard({ t }: { t: any }) {
     setBusy('upload');
     try {
       await upload(files[0], 'EXECUTION', documentId ? { documentId } : { draftInvoice: 'true', title: files[0].name });
-      toast('Đã tải lên hóa đơn nháp, đang chờ duyệt');
+      toast(documentId ? 'Đã tải bản nháp mới, đang chờ duyệt lại' : 'Đã tải lên hóa đơn nháp, đang chờ duyệt');
       refresh();
     } catch (e: any) {
       toast(e.message, 'err');
@@ -828,8 +828,8 @@ function InvoiceCard({ t }: { t: any }) {
             if (i === 1 && rank === 4 && !t.hasDraftInvoice) return null;
             return (
               <li key={s.label} className="relative">
-                <span className={clsx('absolute -left-[21px] top-1 size-2.5 rounded-full ring-2 ring-white', done ? 'bg-jade' : current ? 'bg-amber' : 'bg-line')} aria-hidden />
-                <div className={clsx('text-sm', done ? 'text-lead' : current ? 'font-semibold text-ink' : 'text-muted')}>
+                <span className={clsx('absolute -left-[21px] top-1 size-2.5 rounded-full ring-2 ring-white', done ? 'bg-jade' : current ? (step === 'REJECTED' ? 'bg-seal' : 'bg-amber') : 'bg-line')} aria-hidden />
+                <div className={clsx('text-sm', done ? 'text-lead' : current ? (step === 'REJECTED' ? 'font-semibold text-seal' : 'font-semibold text-ink') : 'text-muted')}>
                   {s.label}{current && <span className="sr-only"> (hiện tại)</span>}
                 </div>
                 {s.meta && <div className="text-xs text-muted tabular">{s.meta}</div>}
@@ -861,6 +861,13 @@ function InvoiceCard({ t }: { t: any }) {
           })}
         </ul>
       )}
+      {step === 'REJECTED' && (
+        <div className="mt-3 rounded-md border border-seal/30 bg-seal-50 px-3 py-2 text-sm text-seal" role="status">
+          <div className="font-medium">Yêu cầu sửa nháp · {t.draftRejectedByName}</div>
+          <div className="text-lead">{t.draftRejectReason}</div>
+          <div className="mt-0.5 text-xs text-muted">{fDateTime(t.draftRejectedAt)} · kế toán tải bản đã sửa để duyệt lại</div>
+        </div>
+      )}
       {t.draftApprovedAt && step !== 'DONE' && step !== 'NOT_NEEDED' && (
         <p className="mt-2 flex items-center gap-1.5 text-sm text-jade"><CheckCircle2 className="size-4" /> Đã duyệt nháp: {t.draftApprovedByName}</p>
       )}
@@ -870,6 +877,13 @@ function InvoiceCard({ t }: { t: any }) {
             {busy === 'approve-draft' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Duyệt hóa đơn nháp
           </button>
         )}
+        {can.uploadDraftInvoice && step === 'REJECTED' && drafts[0] && (
+          <label className={clsx('btn-primary cursor-pointer', busy && 'pointer-events-none opacity-60')}>
+            {busy === 'upload' ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải bản nháp đã sửa
+            <input type="file" className="sr-only" onChange={(e) => { uploadDraft(e.target.files, drafts[0].id); e.target.value = ''; }} />
+          </label>
+        )}
+        {can.rejectDraft && t.hasDraftInvoice && <button className="btn-secondary" onClick={() => setDlg('reject')}><Undo2 className="size-4" /> Yêu cầu sửa nháp</button>}
         {can.uploadDraftInvoice && !t.hasDraftInvoice && (
           <label className={clsx('btn-primary cursor-pointer', busy && 'pointer-events-none opacity-60')}>
             {busy === 'upload' ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} Tải hóa đơn nháp
@@ -883,6 +897,7 @@ function InvoiceCard({ t }: { t: any }) {
         {can.handoverProduction && <button className="btn-secondary" onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị làm hóa đơn sớm</button>}
         {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác</button>}
         {step === 'NO_DRAFT' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán tải hóa đơn nháp.</p>}
+        {step === 'REJECTED' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán sửa và tải bản nháp mới.</p>}
         {step === 'PENDING' && !can.approveDraft && <p className="text-center text-xs text-muted">Chờ người giao việc, người chịu trách nhiệm hoặc kế toán trưởng duyệt bản nháp.</p>}
         {step === 'READY' && !can.invoice && <p className="text-center text-xs text-muted">Kế toán có thể ký và xuất hóa đơn.</p>}
       </div>
@@ -918,6 +933,7 @@ function InvoiceCard({ t }: { t: any }) {
           <p className="text-xs text-muted">Xuất chung một hóa đơn cho nhiều việc cùng khách: dùng mục Hóa đơn, tích chọn các việc.</p>
         </div>
       </Modal>
+      <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Yêu cầu sửa hóa đơn nháp" label="Sai ở đâu, cần sửa gì?" confirmLabel="Gửi kế toán" onConfirm={(r) => run('reject-draft', { reason: r }, 'Đã báo kế toán sửa hóa đơn nháp')} />
       <ReasonDialog open={dlg === 'undo'} onClose={() => setDlg(null)} title="Hoàn tác hóa đơn" label="Lý do" confirmLabel="Hoàn tác" onConfirm={(r) => run('undo-invoice', { reason: r }, 'Việc đã quay lại mục Hóa đơn')} />
     </section>
   );

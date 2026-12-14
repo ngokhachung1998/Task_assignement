@@ -19,20 +19,22 @@ export const ORDER_STAGE: Record<OrderStage, { label: string; tone: string }> = 
 };
 
 /** Các bước hóa đơn của một việc có khách hàng */
-export type InvoiceStep = 'NO_DRAFT' | 'PENDING' | 'READY' | 'DONE' | 'NOT_NEEDED';
+export type InvoiceStep = 'NO_DRAFT' | 'PENDING' | 'REJECTED' | 'READY' | 'DONE' | 'NOT_NEEDED';
 export const INVOICE_STEP: Record<InvoiceStep, { label: string; tone: string }> = {
   NO_DRAFT: { label: 'Chờ hóa đơn nháp', tone: 'bg-amber-50 text-amber ring-amber/25' },
   PENDING: { label: 'Chờ duyệt nháp', tone: 'bg-amber-50 text-amber ring-amber/50' },
+  REJECTED: { label: 'Cần sửa nháp', tone: 'bg-seal-50 text-seal ring-seal/30' },
   READY: { label: 'Sẵn sàng ký', tone: 'bg-sky-50 text-sky ring-sky/25' },
   DONE: { label: 'Đã xuất hóa đơn', tone: 'bg-jade-50 text-jade ring-jade/20' },
   NOT_NEEDED: { label: 'Không cần hóa đơn', tone: 'bg-ink-50 text-muted ring-line' },
 };
-type InvoiceLike = { orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; noInvoice?: boolean };
+type InvoiceLike = { orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; draftRejectedAt?: string | null; noInvoice?: boolean };
 /** Bước hóa đơn hiện tại; null nếu việc chưa sang mục Hóa đơn */
 export function invoiceStep(t: InvoiceLike): InvoiceStep | null {
   if (t.orderStage === 'INVOICED') return t.noInvoice ? 'NOT_NEEDED' : 'DONE';
   if (t.orderStage !== 'AWAITING_INVOICE') return null;
   if (!t.hasDraftInvoice) return 'NO_DRAFT';
+  if (t.draftRejectedAt) return 'REJECTED';
   return t.draftApprovedAt ? 'READY' : 'PENDING';
 }
 /** Tên đơn hàng theo mẫu "Đơn hàng HTV 10/12/2026" */

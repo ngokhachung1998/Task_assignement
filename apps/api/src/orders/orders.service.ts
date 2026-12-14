@@ -181,13 +181,42 @@ export class OrdersService {
     return this.tasks.get(user, taskId);
   }
 
+  /** Yêu cầu kế toán sửa hóa đơn nháp: ghi lý do (vào trao đổi của bản nháp), bỏ duyệt, báo kế toán */
+  async rejectDraft(user: AuthUser, taskId: string, reason: string, meta: RequestMeta) {
+    const t = await this.locked(user, taskId, async (tx, acc) => {
+      this.tasks.ensure(acc, 'rejectDraft', 'Bạn không có quyền yêu cầu sửa hóa đơn nháp của việc này');
+      const draft = await tx.document.findFirst({ where: { taskId, isDraftInvoice: true, deletedAt: null }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      if (!draft) throw badRequest('Chưa có hóa đơn nháp', 'NO_DRAFT_INVOICE');
+      await tx.task.update({
+        where: { id: taskId },
+        data: { draftRejectedAt: new Date(), draftRejectedBy: user.id, draftRejectReason: reason, draftApprovedAt: null, draftApprovedBy: null, rowVersion: { increment: 1 } },
+      });
+      await tx.taskComment.create({ data: { taskId, userId: user.id, documentId: draft.id, content: `[Yêu cầu sửa hóa đơn nháp] ${reason}` } });
+      await this.audit.log({ actorId: user.id, action: 'order.draft_rejected', entityType: 'task', entityId: taskId, taskId, after: { reason }, meta }, tx);
+      return acc.task;
+    });
+    // Báo kế toán (cả người đã tải nháp) để sửa và tải bản mới
+    const uploaders = await this.prisma.document.findMany({ where: { taskId, isDraftInvoice: true, deletedAt: null }, select: { createdBy: true } });
+    const rec = [...new Set([...(await this.scope.accountantUserIds()), ...uploaders.map((u) => u.createdBy)])].filter((id) => id !== user.id);
+    await this.notifications.notify(rec, {
+      type: 'ORDER_DRAFT_REJECTED',
+      title: `${t.code} cần sửa hóa đơn nháp`,
+      body: `${reason} · ${user.fullName}`,
+      taskId,
+      actorId: user.id,
+    });
+    return this.tasks.get(user, taskId);
+  }
+
   /** Có bản nháp mới hoặc bản nháp bị xóa: bỏ trạng thái đã duyệt; tải nháp khi việc chưa xong thì đưa vào mục Hóa đơn */
   async onDraftChanged(tx: Tx, taskId: string, actorId: string, uploaded: boolean) {
-    const t = await tx.task.findUniqueOrThrow({ where: { id: taskId }, select: { orderStage: true, draftApprovedAt: true } });
+    const t = await tx.task.findUniqueOrThrow({ where: { id: taskId }, select: { orderStage: true, draftApprovedAt: true, draftRejectedAt: true } });
     if (t.draftApprovedAt) {
       await tx.task.update({ where: { id: taskId }, data: { draftApprovedAt: null, draftApprovedBy: null } });
       await this.audit.log({ actorId, action: 'order.draft_reset', entityType: 'task', entityId: taskId, taskId }, tx);
     }
+    // Đã tải bản nháp mới sau khi bị yêu cầu sửa: chờ duyệt lại
+    if (uploaded && t.draftRejectedAt) await tx.task.update({ where: { id: taskId }, data: { draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null } });
     if (uploaded && t.orderStage === 'PRODUCTION') await this.handoverInTx(tx, taskId, actorId, undefined, false);
   }
 
@@ -262,7 +291,7 @@ export class OrdersService {
       let approved = 0;
       for (const a of accs) {
         const draft = await this.hasDraft(tx, a.task.id);
-        if (draft && !a.task.draftApprovedAt) throw badRequest(`${a.task.code} có hóa đơn nháp chưa được duyệt`, 'DRAFT_NOT_APPROVED');
+        if (draft && (!a.task.draftApprovedAt || a.task.draftRejectedAt)) throw badRequest(`${a.task.code} có hóa đơn nháp chưa được duyệt`, 'DRAFT_NOT_APPROVED');
         if (draft) approved++;
       }
       if (!approved) throw badRequest('Cần có hóa đơn nháp đã được duyệt trước khi xác nhận xuất hóa đơn', 'DRAFT_NOT_APPROVED');
@@ -312,7 +341,7 @@ export class OrdersService {
       if (t.customerId === customerId) continue;
       const data: Prisma.TaskUncheckedUpdateInput = customerId
         ? { customerId, orderStage: t.orderStage ?? initialStage(t.status), rowVersion: { increment: 1 } }
-        : { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, rowVersion: { increment: 1 } };
+        : { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null, rowVersion: { increment: 1 } };
       await this.prisma.$transaction(async (tx) => {
         await tx.task.update({ where: { id }, data });
         await this.audit.log({ actorId: user.id, action: 'order.customer', entityType: 'task', entityId: id, taskId: id, before: { customerId: t.customerId }, after: { customerId }, meta }, tx);

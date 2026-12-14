@@ -15,6 +15,7 @@ const TABS = [
   { k: '', label: 'Cần xử lý', q: {} },
   { k: 'NONE', label: 'Chưa có nháp', q: { invoiceDraft: 'NONE' } },
   { k: 'PENDING', label: 'Chờ duyệt nháp', q: { invoiceDraft: 'PENDING' } },
+  { k: 'REJECTED', label: 'Cần sửa nháp', q: { invoiceDraft: 'REJECTED' } },
   { k: 'APPROVED', label: 'Sẵn sàng ký', q: { invoiceDraft: 'APPROVED' } },
   { k: 'done', label: 'Đã xong tháng này', q: {} },
 ] as const;
