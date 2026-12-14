@@ -63,7 +63,7 @@ export class WorkflowService {
   // ---------- Tiếp nhận ----------
   async accept(user: AuthUser, taskId: string, meta: RequestMeta) {
     const t = await this.locked(user, taskId, async (tx, acc) => {
-      this.tasks.ensure(acc, 'accept', 'Chỉ người chịu trách nhiệm chính được tiếp nhận công việc đang ở trạng thái Việc cần làm');
+      this.tasks.ensure(acc, 'accept', 'Chỉ người chịu trách nhiệm chính được tiếp nhận công việc đang ở trạng thái Chờ tiếp nhận');
       await this.changeStatus(tx, taskId, 'TODO', 'IN_PROGRESS', user.id, undefined, { startDate: acc.task.startDate ?? new Date() }, meta);
       await tx.taskParticipant.updateMany({ where: { taskId, userId: user.id }, data: { acceptedAt: new Date() } });
       return acc.task;

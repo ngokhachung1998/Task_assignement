@@ -111,8 +111,8 @@ function OrgDashboard() {
       <div className="card grid grid-cols-2 gap-px overflow-hidden bg-line sm:grid-cols-3 lg:grid-cols-6">
         <MiniStat label="Tổng số công việc" value={s.total} />
         <MiniStat label="Mới giao (7 ngày)" value={s.newlyAssigned} />
-        <MiniStat label="Việc cần làm" value={s.todo} />
-        <MiniStat label="Đang thực hiện" value={s.inProgress} />
+        <MiniStat label="Chờ tiếp nhận" value={s.todo} />
+        <MiniStat label="Đang làm" value={s.inProgress} />
         <MiniStat label="Đã hoàn thành" value={s.completed} />
         <MiniStat label="Tỷ lệ đúng hạn" value={s.onTimeRate === null ? '—' : `${s.onTimeRate}%`} strong />
       </div>
@@ -259,8 +259,8 @@ function PersonalDashboard() {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard icon={ListTodo} label="Việc cần làm" value={s.todo} hint="Chưa bắt đầu" onClick={() => nav('/tasks/my?status=TODO')} />
-        <StatCard icon={CircleDot} label="Đang thực hiện" value={s.inProgress} tone="sky" onClick={() => nav('/tasks/my?status=IN_PROGRESS')} />
+        <StatCard icon={ListTodo} label="Chờ tiếp nhận" value={s.todo} hint="Chưa bắt đầu" onClick={() => nav('/tasks/my?status=TODO')} />
+        <StatCard icon={CircleDot} label="Đang làm" value={s.inProgress} tone="sky" onClick={() => nav('/tasks/my?status=IN_PROGRESS')} />
         <StatCard icon={AlertOctagon} label="Quá hạn" value={s.overdue} tone="seal" onClick={() => nav('/tasks/my?overdue=1')} />
         <StatCard icon={Stamp} label="Chờ tôi phê duyệt" value={s.waitingMyApproval} tone="amber" onClick={() => nav('/tasks/approval')} />
       </div>

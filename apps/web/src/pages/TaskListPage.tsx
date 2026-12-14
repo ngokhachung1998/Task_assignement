@@ -19,9 +19,8 @@ type View = keyof typeof VIEWS;
 /** Lọc nhanh theo trạng thái chung cho mọi loại việc */
 const PHASES = [
   { k: '', label: 'Tất cả' },
+  { k: 'TODO', label: 'Chờ tiếp nhận' },
   { k: 'DOING', label: 'Đang làm' },
-  { k: 'APPROVAL', label: 'Chờ duyệt' },
-  { k: 'INVOICE', label: 'Chờ hóa đơn' },
   { k: 'DONE', label: 'Hoàn thành' },
 ] as const;
 

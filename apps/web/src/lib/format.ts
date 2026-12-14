@@ -3,8 +3,8 @@ import { vi } from 'date-fns/locale';
 import type { OrderStage, TaskStatus } from './types';
 
 export const STATUS: Record<TaskStatus, { label: string; tone: string; dot: string }> = {
-  TODO: { label: 'Việc cần làm', tone: 'bg-ink-50 text-muted', dot: 'bg-muted' },
-  IN_PROGRESS: { label: 'Đang thực hiện', tone: 'bg-sky-50 text-sky', dot: 'bg-sky' },
+  TODO: { label: 'Chờ tiếp nhận', tone: 'bg-ink-50 text-muted', dot: 'bg-muted' },
+  IN_PROGRESS: { label: 'Đang làm', tone: 'bg-sky-50 text-sky', dot: 'bg-sky' },
   PENDING_APPROVAL: { label: 'Chờ phê duyệt', tone: 'bg-amber-50 text-amber', dot: 'bg-amber' },
   COMPLETED: { label: 'Hoàn thành', tone: 'bg-jade-50 text-jade', dot: 'bg-jade' },
   REJECTED: { label: 'Từ chối nghiệm thu', tone: 'bg-seal-50 text-seal', dot: 'bg-seal' },

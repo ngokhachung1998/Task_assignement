@@ -41,21 +41,15 @@ export function InvoiceStepBadge({ t, prefix }: { t: Parameters<typeof invoiceSt
  */
 export function TaskStatusCell({ t }: { t: { status: TaskStatus; isRework?: boolean; orderStage?: OrderStage | null; hasDraftInvoice?: boolean; draftApprovedAt?: string | null; draftRejectedAt?: string | null; noInvoice?: boolean; invoiceNo?: string | null } }) {
   const step = invoiceStep(t);
-  if (t.status === 'COMPLETED' && (step === 'NO_DRAFT' || step === 'PENDING' || step === 'REJECTED' || step === 'READY')) {
-    return (
-      <span className="inline-flex flex-col items-start gap-1">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium whitespace-nowrap text-amber">
-          <span className="size-1.5 rounded-full bg-amber" aria-hidden />Chờ hóa đơn
-        </span>
-        <span className={clsx('text-xs', step === 'REJECTED' ? 'font-medium text-seal' : 'text-muted')}>{INVOICE_STEP[step].label}</span>
-      </span>
-    );
-  }
+  // Cột trạng thái chỉ có Chờ tiếp nhận / Đang làm / Hoàn thành; bước hóa đơn ghi nhỏ bên dưới
+  const pending = step === 'NO_DRAFT' || step === 'PENDING' || step === 'REJECTED' || step === 'READY';
   return (
     <span className="inline-flex flex-col items-start gap-1">
       <StatusBadge status={t.status} rework={t.isRework} />
-      {step && (t.status !== 'COMPLETED' || step === 'DONE' || step === 'NOT_NEEDED') && (
-        <span className="text-xs text-muted">{step === 'DONE' ? `Đã xuất HĐ${t.invoiceNo ? ` ${t.invoiceNo}` : ''}` : step === 'NOT_NEEDED' ? 'Không cần hóa đơn' : `Hóa đơn: ${INVOICE_STEP[step].label.toLowerCase()}`}</span>
+      {step && (
+        <span className={clsx('text-xs', step === 'REJECTED' ? 'font-medium text-seal' : t.status === 'COMPLETED' && pending ? 'font-medium text-amber' : 'text-muted')}>
+          {step === 'DONE' ? `Đã xuất HĐ${t.invoiceNo ? ` ${t.invoiceNo}` : ''}` : step === 'NOT_NEEDED' ? 'Không cần hóa đơn' : `Hóa đơn: ${INVOICE_STEP[step].label.toLowerCase()}`}
+        </span>
       )}
     </span>
   );
