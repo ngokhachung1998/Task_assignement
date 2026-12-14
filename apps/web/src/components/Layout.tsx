@@ -15,7 +15,7 @@ import { PERM } from '../lib/types';
 import { Avatar, useToast } from './ui';
 
 interface NavSub { to: string; label: string; badge?: number; active: boolean }
-interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string; children?: NavSub[] }
+interface NavItem { to: string; label: string; icon: typeof Bell; show: boolean; badge?: number; group: string; children?: NavSub[]; match?: (path: string) => boolean }
 
 export function Layout() {
   const { me, can, logout } = useAuth();
@@ -91,9 +91,8 @@ export function Layout() {
     { to: '/', group: 'Tổng quan', label: 'Dashboard', icon: LayoutDashboard, show: true },
     { to: '/notifications', group: 'Tổng quan', label: 'Thông báo', icon: Bell, show: true, badge: unread.data?.unread },
     { to: '/chat', group: 'Tổng quan', label: 'Tin nhắn', icon: MessageCircle, show: true, badge: chatUnread.data?.unread },
-    { to: '/tasks/all', group: 'Công việc', label: 'Tất cả công việc', icon: FolderKanban, show: isMgr },
-    { to: '/tasks/assigned', group: 'Công việc', label: 'Công việc được giao', icon: Inbox, show: true },
-    { to: '/tasks/created', group: 'Công việc', label: 'Công việc tôi giao', icon: Send, show: can(PERM.TASK_CREATE) },
+    // Một mục Công việc: trong trang chuyển Tất cả / Được giao / Tôi giao
+    { to: isMgr ? '/tasks/all' : '/tasks/assigned', group: 'Công việc', label: 'Công việc', icon: FolderKanban, show: true, match: (p: string) => /^\/tasks\/(all|assigned|created|my)\/?$/.test(p) },
     { to: '/tasks/approval', group: 'Công việc', label: 'Chờ phê duyệt', icon: Stamp, show: true, badge: approvals.data?.total },
     { to: '/invoices', group: 'Công việc', label: 'Hóa đơn', icon: Receipt, show: showInvoice, badge: invoices.data?.total },
     { to: '/customers', group: 'Công việc', label: 'Khách hàng', icon: Building2, show: can(PERM.TASK_CREATE, PERM.TASKTYPE_MANAGE) || me.isAccountant || isMgr },
@@ -127,7 +126,7 @@ export function Layout() {
                     className={({ isActive }) =>
                       clsx(
                         'relative flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors duration-150',
-                        isActive && !i.children?.some((c) => c.active)
+                        (i.match ? i.match(loc.pathname) : isActive) && !i.children?.some((c) => c.active)
                           ? 'bg-white/15 font-medium text-white before:absolute before:inset-y-2 before:-left-3 before:w-1 before:rounded-r-full before:bg-white'
                           : 'text-white/75 hover:bg-white/8 hover:text-white',
                       )

@@ -9,13 +9,14 @@ import { fDue, STATUS } from '../lib/format';
 import { Customer, Paged, PERM, TaskListItem, TaskStatus } from '../lib/types';
 
 const VIEWS = {
-  my: { title: 'Công việc của tôi', sub: 'Việc bạn đang chịu trách nhiệm hoặc phối hợp, chưa kết thúc' },
-  assigned: { title: 'Công việc được giao', sub: 'Việc bạn chịu trách nhiệm, phối hợp hoặc giám sát' },
-  created: { title: 'Công việc tôi giao', sub: 'Công việc do bạn tạo và giao cho người khác' },
+  my: { title: 'Công việc', sub: 'Việc bạn đang chịu trách nhiệm hoặc phối hợp, chưa kết thúc' },
+  assigned: { title: 'Công việc', sub: 'Việc bạn được giao: chịu trách nhiệm, phối hợp hoặc giám sát' },
+  created: { title: 'Công việc', sub: 'Việc do bạn tạo và giao cho người khác' },
   approval: { title: 'Công việc chờ phê duyệt', sub: 'Kết quả đang chờ bạn kiểm tra và phê duyệt' },
-  all: { title: 'Tất cả công việc', sub: 'Toàn bộ công việc trong phạm vi bạn được xem' },
+  all: { title: 'Công việc', sub: 'Toàn bộ công việc trong phạm vi bạn được xem' },
 } as const;
 type View = keyof typeof VIEWS;
+const SCOPE_LABEL = { all: 'Tất cả', assigned: 'Được giao', created: 'Tôi giao' } as const;
 /** Nhóm việc, xếp theo thứ tự ưu tiên hiển thị; mỗi việc thuộc đúng một nhóm */
 const GROUPS = [
   { k: 'DOING', label: 'Đang thực hiện', hint: 'Gồm cả việc chờ duyệt, bị trả lại, tạm dừng' },
@@ -52,7 +53,9 @@ export function TaskListPage() {
   const { view = 'my' } = useParams<{ view: View }>();
   const v = (view in VIEWS ? view : 'my') as View;
   const [sp, setSp] = useSearchParams();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
+  const isMgr = !!me && (me.isManager || can(PERM.TASK_VIEW_ALL));
+  const scopes = (['all', 'assigned', 'created'] as const).filter((k) => (k === 'all' ? isMgr : k === 'created' ? can(PERM.TASK_CREATE) : true));
   const nav = useNavigate();
   const ref = useRefData();
   const customers = useCustomers(true);
@@ -106,6 +109,16 @@ export function TaskListPage() {
           ? <Link to={`/tasks/new?customerId=${selectedCustomer.id}`} className="btn-primary"><Plus className="size-4" /> Tạo đơn hàng {selectedCustomer.code}</Link>
           : <Link to="/tasks/new" className="btn-primary"><Plus className="size-4" /> Giao việc mới</Link>)}
       />
+      {v !== 'approval' && scopes.length > 1 && (
+        <div className="mb-3 inline-flex overflow-hidden rounded-md border border-line bg-white text-sm" role="group" aria-label="Phạm vi công việc">
+          {scopes.map((k) => (
+            <Link key={k} to={{ pathname: `/tasks/${k}`, search: sp.get('group') ? `?group=${sp.get('group')}` : '' }} aria-current={v === k ? 'page' : undefined}
+              className={`min-h-10 border-l border-line px-4 py-2 first:border-l-0 ${v === k ? 'bg-ink font-medium text-white' : 'text-lead hover:bg-ink-50'}`}>
+              {SCOPE_LABEL[k]}
+            </Link>
+          ))}
+        </div>
+      )}
       {v !== 'approval' && (
         <nav className="-mb-px mb-3 flex gap-1 overflow-x-auto border-b border-line" aria-label="Nhóm công việc">
           {[{ k: '', label: 'Tất cả', hint: 'Xếp theo: Đang thực hiện → Chờ tiếp nhận → Chuyển phòng kế toán → Hoàn thành' }, ...GROUPS].map((g) => {
