@@ -53,6 +53,7 @@ export interface UploadInput {
   parentId?: string;
   note?: string;
   draftInvoice?: string;
+  signedInvoice?: string;
 }
 
 @Injectable()
@@ -106,7 +107,10 @@ export class FilesService {
         category = root.category;
       }
       const draftInvoice = input.draftInvoice === 'true' || input.draftInvoice === '1' || (!!doc?.isDraftInvoice && !parent);
+      const signedInvoice = input.signedInvoice === 'true' || input.signedInvoice === '1';
+      if (signedInvoice && (draftInvoice || category !== 'EXECUTION' || parent || doc)) throw badRequest('Hóa đơn đã ký tải lên thành tài liệu thực hiện mới');
       const allowed =
+        (signedInvoice && acc.can.invoice) ||
         (draftInvoice && category === 'EXECUTION' && !parent && acc.can.uploadDraftInvoice) ||
         (category === 'ASSIGNMENT' && acc.can.uploadAssignment) ||
         (category === 'EXECUTION' && acc.can.uploadExecution) ||
@@ -129,7 +133,7 @@ export class FilesService {
       const version = await this.prisma.$transaction(async (tx) => {
         if (!doc) {
           doc = await tx.document.create({
-            data: { taskId, category, title: input.title?.trim() || info.original, createdBy: user.id, requirementId: parent ? undefined : input.requirementId, parentId: parent?.id, isDraftInvoice: draftInvoice },
+            data: { taskId, category, title: input.title?.trim() || info.original, createdBy: user.id, requirementId: parent ? undefined : input.requirementId, parentId: parent?.id, isDraftInvoice: draftInvoice, isSignedInvoice: signedInvoice },
           });
         }
         const last = await tx.documentVersion.findFirst({ where: { documentId: doc.id }, orderBy: { versionNo: 'desc' } });
@@ -217,6 +221,7 @@ export class FilesService {
     const acc = await this.access.load(user, doc.taskId);
     if (doc.versions.some((v) => v.submissionId)) throw forbidden('Tài liệu đã nằm trong một lần nộp kết quả, không thể xóa (chỉ được thêm phiên bản mới)');
     if (doc.createdBy !== user.id && !acc.can.edit) throw forbidden('Chỉ người tải lên hoặc người giao việc được xóa tài liệu');
+    if (acc.task.invoiceDocumentId === documentId) throw forbidden('Đây là hóa đơn đã ký của việc. Muốn thay, hãy hoàn tác hoặc báo hóa đơn sai trước');
     const now = new Date();
     // Xóa tài liệu gốc thì hồ sơ bổ sung bên dưới (chưa nộp nghiệm thu) cũng bị xóa
     await this.prisma.$transaction(async (tx) => {

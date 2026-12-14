@@ -85,6 +85,8 @@ export class InvoiceBatchDto {
 
 export class InvoiceDto {
   @IsOptional() @IsString() @MaxLength(50) invoiceNo?: string;
+  /** Tài liệu "Hóa đơn đã ký" vừa tải lên (bắt buộc khi xác nhận xuất hóa đơn) */
+  @IsOptional() @IsUUID() signedDocumentId?: string;
   @IsOptional() @IsDateString() invoicedAt?: string;
 }
 

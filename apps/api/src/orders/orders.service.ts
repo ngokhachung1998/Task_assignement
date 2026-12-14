@@ -220,7 +220,7 @@ export class OrdersService {
       await tx.task.update({
         where: { id: taskId },
         data: {
-          orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null,
+          orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null, invoiceDocumentId: null,
           draftApprovedAt: null, draftApprovedBy: null, draftRejectedAt: new Date(), draftRejectedBy: user.id, draftRejectReason: why,
           rowVersion: { increment: 1 },
         },
@@ -266,11 +266,11 @@ export class OrdersService {
     });
   }
 
-  private async invoiceInTx(tx: Tx, user: AuthUser, acc: Awaited<ReturnType<TaskAccessService['load']>>, data: { invoiceNo: string | null; invoicedAt: Date; noInvoice: boolean }, meta: RequestMeta) {
+  private async invoiceInTx(tx: Tx, user: AuthUser, acc: Awaited<ReturnType<TaskAccessService['load']>>, data: { invoiceNo: string | null; invoicedAt: Date; noInvoice: boolean; documentId?: string | null }, meta: RequestMeta) {
     const taskId = acc.task.id;
     await tx.task.update({
       where: { id: taskId },
-      data: { orderStage: 'INVOICED', invoicedAt: data.invoicedAt, invoicedBy: user.id, invoiceNo: data.invoiceNo, noInvoice: data.noInvoice, rowVersion: { increment: 1 } },
+      data: { orderStage: 'INVOICED', invoicedAt: data.invoicedAt, invoicedBy: user.id, invoiceNo: data.invoiceNo, noInvoice: data.noInvoice, invoiceDocumentId: data.documentId ?? null, rowVersion: { increment: 1 } },
     });
     await this.audit.log(
       { actorId: user.id, action: data.noInvoice ? 'order.no_invoice' : 'order.invoiced', entityType: 'task', entityId: taskId, taskId, before: { stage: 'AWAITING_INVOICE' }, after: { stage: 'INVOICED', invoiceNo: data.invoiceNo, invoicedAt: data.invoicedAt }, meta },
@@ -297,15 +297,15 @@ export class OrdersService {
     }
   }
 
-  async markInvoiced(user: AuthUser, taskId: string, dto: { invoiceNo?: string; invoicedAt?: string }, meta: RequestMeta) {
-    return this.invoiceBatch(user, { taskIds: [taskId], invoiceNo: dto.invoiceNo, invoicedAt: dto.invoicedAt }, meta).then(() => this.tasks.get(user, taskId));
+  async markInvoiced(user: AuthUser, taskId: string, dto: { invoiceNo?: string; invoicedAt?: string; signedDocumentId?: string }, meta: RequestMeta) {
+    return this.invoiceBatch(user, { taskIds: [taskId], invoiceNo: dto.invoiceNo, invoicedAt: dto.invoicedAt, documentId: dto.signedDocumentId ?? null }, meta).then(() => this.tasks.get(user, taskId));
   }
 
   /**
    * Xuất một hóa đơn cho một hoặc nhiều việc cùng khách hàng. Cần ít nhất một hóa đơn nháp đã duyệt trong nhóm;
    * việc nào có nháp chưa duyệt thì chặn lại.
    */
-  async invoiceBatch(user: AuthUser, dto: { taskIds: string[]; invoiceNo?: string; invoicedAt?: string }, meta: RequestMeta) {
+  async invoiceBatch(user: AuthUser, dto: { taskIds: string[]; invoiceNo?: string; invoicedAt?: string; documentId?: string | null }, meta: RequestMeta) {
     const ids = [...new Set(dto.taskIds)];
     if (!ids.length) throw badRequest('Chưa chọn việc nào');
     const invoiceNo = dto.invoiceNo?.trim() || null;
@@ -328,7 +328,13 @@ export class OrdersService {
         if (draft) approved++;
       }
       if (!approved) throw badRequest('Cần có hóa đơn nháp đã được duyệt trước khi xác nhận xuất hóa đơn', 'DRAFT_NOT_APPROVED');
-      for (const a of accs) await this.invoiceInTx(tx, user, a, { invoiceNo, invoicedAt: at, noInvoice: false }, meta);
+      // Xác nhận từng việc (documentId !== undefined): bắt buộc kèm file hóa đơn đã ký của chính việc đó
+      if (dto.documentId !== undefined) {
+        if (!dto.documentId) throw badRequest('Tải lên hóa đơn đã ký trước khi xác nhận', 'SIGNED_INVOICE_REQUIRED');
+        const d = await tx.document.findUnique({ where: { id: dto.documentId }, select: { taskId: true, isSignedInvoice: true, deletedAt: true } });
+        if (!d || d.taskId !== ids[0] || !d.isSignedInvoice || d.deletedAt) throw badRequest('Hóa đơn đã ký không hợp lệ', 'SIGNED_INVOICE_REQUIRED');
+      }
+      for (const a of accs) await this.invoiceInTx(tx, user, a, { invoiceNo, invoicedAt: at, noInvoice: false, documentId: dto.documentId }, meta);
       return accs.map((a) => a.task);
     });
     await this.notifyInvoiced(user, done, invoiceNo, false);
@@ -349,7 +355,7 @@ export class OrdersService {
   async undoInvoice(user: AuthUser, taskId: string, reason: string, meta: RequestMeta) {
     await this.locked(user, taskId, async (tx, acc) => {
       this.tasks.ensure(acc, 'undoInvoice', 'Chỉ phòng kế toán được hoàn tác xuất hóa đơn');
-      await tx.task.update({ where: { id: taskId }, data: { orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null, noInvoice: false, rowVersion: { increment: 1 } } });
+      await tx.task.update({ where: { id: taskId }, data: { orderStage: 'AWAITING_INVOICE', invoicedAt: null, invoicedBy: null, invoiceNo: null, invoiceDocumentId: null, noInvoice: false, rowVersion: { increment: 1 } } });
       await this.audit.log({ actorId: user.id, action: 'order.undo_invoice', entityType: 'task', entityId: taskId, taskId, before: { stage: 'INVOICED', invoiceNo: acc.task.invoiceNo }, after: { stage: 'AWAITING_INVOICE', reason }, meta }, tx);
     });
     return this.tasks.get(user, taskId);
@@ -374,7 +380,7 @@ export class OrdersService {
       if (t.customerId === customerId) continue;
       const data: Prisma.TaskUncheckedUpdateInput = customerId
         ? { customerId, orderStage: t.orderStage ?? initialStage(t.status), rowVersion: { increment: 1 } }
-        : { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null, rowVersion: { increment: 1 } };
+        : { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, invoiceDocumentId: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null, rowVersion: { increment: 1 } };
       await this.prisma.$transaction(async (tx) => {
         await tx.task.update({ where: { id }, data });
         await this.audit.log({ actorId: user.id, action: 'order.customer', entityType: 'task', entityId: id, taskId: id, before: { customerId: t.customerId }, after: { customerId }, meta }, tx);

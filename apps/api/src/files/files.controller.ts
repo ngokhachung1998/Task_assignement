@@ -20,6 +20,7 @@ class UploadDto {
   @IsOptional() @IsString() @MaxLength(1000) note?: string;
   /** Đơn hàng: đánh dấu tài liệu thực hiện là hóa đơn nháp chờ ký ("true"/"1") */
   @IsOptional() @IsIn(['true', 'false', '1', '0']) draftInvoice?: string;
+  @IsOptional() @IsIn(['true', 'false', '1', '0']) signedInvoice?: string;
 }
 
 @Controller()

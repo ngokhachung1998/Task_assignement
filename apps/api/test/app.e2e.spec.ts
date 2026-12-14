@@ -782,6 +782,8 @@ const upDoc = (user: string, taskId: string, fields: Record<string, string>, nam
   for (const [k, v] of Object.entries(fields)) q = q.field(k, v);
   return q.attach('file', pdf, name);
 };
+/** Kế toán tải hóa đơn đã ký, trả về mã tài liệu */
+const signed = async (user: string, taskId: string): Promise<string> => (await upDoc(user, taskId, { category: 'EXECUTION', signedInvoice: 'true' }, 'hoa-don-da-ky.pdf').expect(201)).body.documentId;
 
 describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa đơn', () => {
   let htv: string;
@@ -917,11 +919,18 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     await as('nv.nam').post(`/tasks/${orderId}/order/approve-draft`).expect(200);
   });
 
-  it('chỉ kế toán xác nhận đã xuất hóa đơn (bắt buộc số hóa đơn); có thể hoàn tác', async () => {
-    expect((await as('nv.nam').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' })).status).toBe(403);
-    expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, {})).status).toBe(400);
-    const r = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' });
+  it('chỉ kế toán xác nhận đã xuất hóa đơn (bắt buộc số hóa đơn và file đã ký); có thể hoàn tác', async () => {
+    expect((await upDoc('nv.nam', orderId, { category: 'EXECUTION', signedInvoice: 'true' })).status).toBe(403);
+    const noFile = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123' });
+    expect(noFile.status).toBe(400);
+    expect(noFile.body.code).toBe('SIGNED_INVOICE_REQUIRED');
+    const sid = await signed('nv.lan', orderId);
+    expect((await as('nv.nam').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123', signedDocumentId: sid })).status).toBe(403);
+    expect((await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { signedDocumentId: sid })).status).toBe(400);
+    const r = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000123', signedDocumentId: sid });
     expect(r.status).toBe(200);
+    expect(r.body.invoiceDocumentId).toBe(sid);
+    expect((await as('nv.lan').del(`/documents/${sid}`)).status).toBe(403);
     expect(r.body.orderStage).toBe('INVOICED');
     expect(r.body.invoiceNo).toBe('0000123');
     expect(r.body.invoicedByName).toBe('Đỗ Thị Lan');
@@ -939,7 +948,7 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
   });
 
   it('hóa đơn đã ký bị sai: người giao/chịu trách nhiệm báo, việc quay lại Cần sửa nháp để làm lại', async () => {
-    await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000124' }).expect(200);
+    await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000124', signedDocumentId: await signed('nv.lan', orderId) }).expect(200);
     expect((await as('nv.linh').post(`/tasks/${orderId}/order/report-wrong-invoice`, { reason: 'Sai đơn giá' })).status).toBe(404);
     expect((await as('nv.nam').post(`/tasks/${orderId}/order/report-wrong-invoice`, {})).status).toBe(400);
     const r = await as('nv.nam').post(`/tasks/${orderId}/order/report-wrong-invoice`, { reason: 'Sai đơn giá' });
@@ -956,7 +965,7 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     const draft = (await as('nv.lan').get(`/tasks/${orderId}/documents`)).body.find((x: any) => x.isDraftInvoice);
     await upDoc('nv.lan', orderId, { category: 'EXECUTION', documentId: draft.id }).expect(201);
     await as('tp.kinhdoanh').post(`/tasks/${orderId}/order/approve-draft`).expect(200);
-    const ok = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000125' });
+    const ok = await as('nv.lan').post(`/tasks/${orderId}/order/invoiced`, { invoiceNo: '0000125', signedDocumentId: await signed('nv.lan', orderId) });
     expect(ok.body.invoiceNo).toBe('0000125');
     await as('tp.ketoan').post(`/tasks/${orderId}/order/undo-invoice`, { reason: 'Đưa về trạng thái cho ca sau' }).expect(200);
   });

@@ -45,6 +45,7 @@ export interface TaskListItem {
   draftApprovedAt?: string | null;
   draftRejectedAt?: string | null;
   invoiceNo?: string | null;
+  invoiceDocumentId?: string | null;
   invoicedAt?: string | null;
   noInvoice?: boolean;
   productionDoneAt?: string | null;
