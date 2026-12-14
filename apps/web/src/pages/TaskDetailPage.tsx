@@ -379,7 +379,7 @@ function DocumentsTab({ t }: { t: any }) {
   const comments = useQuery({ queryKey: ['comments', t.id], queryFn: () => api.get(`/tasks/${t.id}/comments`), refetchInterval: 30000 });
   const settings = useQuery({ queryKey: ['file-settings'], queryFn: () => api.get('/settings/files'), staleTime: 300000 });
   const upload = useUploader(t.id);
-  const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
+  const { openPreview, previewModal } = useDocPreview();
   const [busy, setBusy] = useState<string | null>(null);
   const canUpload: Record<Cat, boolean> = { ASSIGNMENT: t.can.uploadAssignment, EXECUTION: t.can.uploadExecution, ACCEPTANCE: t.can.uploadAcceptance };
   const reqs = (t.taskType.requiredDocuments as any[]) ?? [];
@@ -407,15 +407,6 @@ function DocumentsTab({ t }: { t: any }) {
     qc.invalidateQueries({ queryKey: ['tasks'] });
     qc.invalidateQueries({ queryKey: ['invoice-count'] });
   };
-  const openPreview = async (v: any) => {
-    try {
-      const blob = await api.blob(`/documents/versions/${v.id}/download?inline=1`);
-      setPreview({ id: v.id, url: URL.createObjectURL(blob), name: v.originalName, mime: blob.type, blob, office: officeKind(v.originalName) });
-    } catch (e: any) {
-      toast(e.message, 'err');
-    }
-  };
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
   if (docs.isLoading) return <Spinner />;
   return (
     <div className="space-y-6">
@@ -487,16 +478,7 @@ function DocumentsTab({ t }: { t: any }) {
           </section>
         );
       })}
-      <Modal
-        open={!!preview}
-        onClose={() => setPreview(null)}
-        title={preview?.name ?? ''}
-        wide
-        xl={!!preview?.office}
-        footer={preview?.office ? <button className="btn-secondary" onClick={() => downloadFile(`/documents/versions/${preview.id}/download`, preview.name)}><Download className="size-4" /> Tải xuống</button> : undefined}
-      >
-        {preview && (preview.office ? <OfficePreview blob={preview.blob} kind={preview.office} /> : preview.mime.startsWith('image/') ? <img src={preview.url} alt={preview.name} className="mx-auto max-h-[70vh]" /> : <iframe src={preview.url} title={preview.name} className="h-[70vh] w-full rounded border border-line" />)}
-      </Modal>
+      {previewModal}
     </div>
   );
 }
@@ -751,9 +733,38 @@ function HistoryTab({ t }: { t: any }) {
 }
 
 // ---------------- Cột phải: hóa đơn ----------------
+/** Xem trước tài liệu (ảnh, PDF, Word/Excel) trong hộp thoại; dùng ở tab Tài liệu và ô Hóa đơn */
+function useDocPreview() {
+  const toast = useToast();
+  const [preview, setPreview] = useState<{ id: string; url: string; name: string; mime: string; blob: Blob; office: OfficeKind | null } | null>(null);
+  const openPreview = async (v: any) => {
+    try {
+      const blob = await api.blob(`/documents/versions/${v.id}/download?inline=1`);
+      setPreview({ id: v.id, url: URL.createObjectURL(blob), name: v.originalName, mime: blob.type, blob, office: officeKind(v.originalName) });
+    } catch (e: any) {
+      toast(e.message, 'err');
+    }
+  };
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview.url); }, [preview]);
+  const previewModal = (
+  <Modal
+    open={!!preview}
+    onClose={() => setPreview(null)}
+    title={preview?.name ?? ''}
+    wide
+    xl={!!preview?.office}
+    footer={preview?.office ? <button className="btn-secondary" onClick={() => downloadFile(`/documents/versions/${preview.id}/download`, preview.name)}><Download className="size-4" /> Tải xuống</button> : undefined}
+  >
+    {preview && (preview.office ? <OfficePreview blob={preview.blob} kind={preview.office} /> : preview.mime.startsWith('image/') ? <img src={preview.url} alt={preview.name} className="mx-auto max-h-[70vh]" /> : <iframe src={preview.url} title={preview.name} className="h-[70vh] w-full rounded border border-line" />)}
+  </Modal>
+  );
+  return { openPreview, previewModal };
+}
+
 function InvoiceCard({ t }: { t: any }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const { openPreview, previewModal } = useDocPreview();
   const upload = useUploader(t.id);
   const docs = useQuery({ queryKey: ['documents', t.id], queryFn: () => api.get(`/tasks/${t.id}/documents`), enabled: !!t.hasDraftInvoice });
   const [dlg, setDlg] = useState<null | 'handover' | 'invoice' | 'undo' | 'none' | 'reject' | 'wrong'>(null);
@@ -849,6 +860,7 @@ function InvoiceCard({ t }: { t: any }) {
                   <span className="block truncate font-medium">{v.originalName}</span>
                   <span className="block text-xs text-muted">Bản {v.versionNo} · {v.uploadedByName} · {fDateTime(v.uploadedAt)}</span>
                 </span>
+                {v.previewable && <button className="btn-ghost min-h-8 px-1.5" onClick={() => openPreview(v)} aria-label="Xem trước hóa đơn nháp" title="Xem trước"><Eye className="size-4" /></button>}
                 <button className="btn-ghost min-h-8 px-1.5" onClick={() => downloadFile(`/documents/versions/${v.id}/download`, v.originalName)} aria-label="Tải xuống hóa đơn nháp"><Download className="size-4" /></button>
                 {can.uploadDraftInvoice && (
                   <label className="btn-ghost min-h-8 px-1.5 cursor-pointer" title="Tải bản nháp mới (cần duyệt lại)">
@@ -935,6 +947,7 @@ function InvoiceCard({ t }: { t: any }) {
         </div>
       </Modal>
       <ReasonDialog open={dlg === 'reject'} onClose={() => setDlg(null)} title="Yêu cầu sửa hóa đơn nháp" label="Sai ở đâu, cần sửa gì?" confirmLabel="Gửi kế toán" onConfirm={(r) => run('reject-draft', { reason: r }, 'Đã báo kế toán sửa hóa đơn nháp')} />
+      {previewModal}
       <ReasonDialog open={dlg === 'wrong'} onClose={() => setDlg(null)} title="Báo hóa đơn đã ký bị sai" label="Sai ở đâu? Việc sẽ quay lại mục Hóa đơn để kế toán làm hóa đơn điều chỉnh hoặc thay thế, duyệt lại rồi ký số mới." tone="danger" confirmLabel="Gửi kế toán" onConfirm={(r) => run('report-wrong-invoice', { reason: r }, 'Đã báo kế toán làm lại hóa đơn')} />
       <ReasonDialog open={dlg === 'undo'} onClose={() => setDlg(null)} title="Hoàn tác hóa đơn" label="Lý do" confirmLabel="Hoàn tác" onConfirm={(r) => run('undo-invoice', { reason: r }, 'Việc đã quay lại mục Hóa đơn')} />
     </section>
