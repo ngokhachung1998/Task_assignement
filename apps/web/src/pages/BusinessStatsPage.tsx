@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { ChevronDown, ChevronRight } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { ChevronDown, ChevronRight, GripVertical } from 'lucide-react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router';
 import { ErrorBox, Field, PageHeader, Spinner } from '../components/ui';
 import { api } from '../lib/api';
@@ -28,10 +28,36 @@ const INIT: Filter = { period: 'month', from: '', to: '', taskTypeId: '', custom
 
 const n = (v: number) => v.toLocaleString('vi-VN');
 
+/** Thứ tự tự sắp xếp, lưu trên trình duyệt theo tài khoản: nhóm '' là hàng chính, còn lại là phụ kiện theo mã hàng chính */
+type Order = Record<string, string[]>;
+const orderKey = (userId?: string) => `business-order:${userId ?? '-'}`;
+function loadOrder(userId?: string): Order {
+  try { return JSON.parse(localStorage.getItem(orderKey(userId)) || '{}') as Order; } catch { return {}; }
+}
+/** Xếp theo thứ tự đã lưu; hàng chưa có trong thứ tự (mới phát sinh) giữ thứ tự mặc định, nằm sau */
+export function applyOrder<T extends { key: string }>(list: T[], saved?: string[]): T[] {
+  if (!saved?.length) return list;
+  const pos = new Map(saved.map((k, i) => [k, i]));
+  return list.map((x, i) => ({ x, i })).sort((a, b) => (pos.get(a.x.key) ?? saved.length + a.i) - (pos.get(b.x.key) ?? saved.length + b.i)).map((o) => o.x);
+}
+/** Chuyển phần tử from sang vị trí to */
+export function moveKey(keys: string[], from: string, to: string): string[] {
+  const out = keys.filter((k) => k !== from);
+  const i = out.indexOf(to);
+  const j = keys.indexOf(from) < keys.indexOf(to) ? i + 1 : i;
+  out.splice(j, 0, from);
+  return out;
+}
+
 /** Thống kê kinh doanh: hàng hóa của công việc sản xuất/kinh doanh theo đã làm, đang làm, sẽ làm. Phụ kiện thu gọn dưới hàng chính. */
 export function BusinessStatsPage() {
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const allowed = can(PERM.BUSINESS_VIEW);
+  const [order, setOrder] = useState<Order>(() => loadOrder(me?.id));
+  const [drag, setDrag] = useState<{ group: string; key: string } | null>(null);
+  const rowEls = useRef(new Map<string, HTMLTableRowElement>());
+  const saveOrder = (o: Order) => { setOrder(o); localStorage.setItem(orderKey(me?.id), JSON.stringify(o)); };
+  useEffect(() => setOrder(loadOrder(me?.id)), [me?.id]);
   const [f, setF] = useState<Filter>(INIT);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const set = <K extends keyof Filter>(k: K, v: Filter[K]) => setF((x) => ({ ...x, [k]: v }));
@@ -51,7 +77,54 @@ export function BusinessStatsPage() {
   if (!allowed) return <Navigate to="/reports" replace />;
 
   const d = q.data;
-  const rows = d?.rows ?? [];
+  const rows = applyOrder(d?.rows ?? [], order['']).map((r) => ({ ...r, accessories: applyOrder(r.accessories, order[r.key]) }));
+  const custom = Object.keys(order).length > 0;
+
+  /** Kéo bằng tay nắm (chuột hoặc cảm ứng): đổi chỗ khi con trỏ đi qua nửa dòng khác cùng nhóm, thả ra thì lưu */
+  const startDrag = (e: React.PointerEvent, group: string, key: string, keys: string[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    // Giữ cả hàng đang bị lọc ẩn trong thứ tự đã lưu
+    const saved = order[group] ?? [];
+    let current = [...saved, ...keys.filter((k) => !saved.includes(k))];
+    setDrag({ group, key });
+    const move = (ev: PointerEvent) => {
+      for (const k of current) {
+        if (k === key) continue;
+        const el = rowEls.current.get(`${group}/${k}`);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        const i = current.indexOf(k), self = current.indexOf(key);
+        if ((i < self && ev.clientY < r.top + r.height / 2 && ev.clientY > r.top) || (i > self && ev.clientY > r.top + r.height / 2 && ev.clientY < r.bottom)) {
+          current = moveKey(current, key, k);
+          setOrder((o) => ({ ...o, [group]: current }));
+          break;
+        }
+      }
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      setDrag(null);
+      setOrder((o) => { const n = { ...o, [group]: current }; localStorage.setItem(orderKey(me?.id), JSON.stringify(n)); return n; });
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  };
+  const handle = (group: string, key: string, keys: string[], name: string) => (
+    <button
+      type="button"
+      className="-ml-2 mt-0.5 shrink-0 cursor-grab touch-none rounded p-0.5 text-muted/60 hover:bg-ink-50 hover:text-ink active:cursor-grabbing"
+      aria-label={`Kéo để sắp xếp ${name}`}
+      title="Kéo để sắp xếp"
+      onClick={(e) => e.stopPropagation()}
+      onPointerDown={(e) => startDrag(e, group, key, keys)}
+    >
+      <GripVertical className="size-4" />
+    </button>
+  );
   const withAcc = rows.filter((r) => r.accessories.length);
   const allOpen = withAcc.length > 0 && withAcc.every((r) => open.has(r.key));
   const toggle = (k: string) => setOpen((s) => { const x = new Set(s); if (x.has(k)) x.delete(k); else x.add(k); return x; });
@@ -91,13 +164,16 @@ export function BusinessStatsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
               <div>
                 <h2 className="font-semibold text-ink">Theo hàng hóa</h2>
-                <p className="text-sm text-muted">Đã làm tính trong {d.rangeLabel}. Phụ kiện được thu gọn, bấm vào hàng chính để xem.</p>
+                <p className="text-sm text-muted">Đã làm tính trong {d.rangeLabel}. Phụ kiện được thu gọn, bấm vào hàng chính để xem. Kéo nút ở đầu dòng để sắp xếp.</p>
               </div>
+              <div className="flex items-center gap-1">
+              {custom && <button type="button" className="btn-ghost text-sm" onClick={() => saveOrder({})}>Về thứ tự mặc định</button>}
               {withAcc.length > 0 && (
                 <button type="button" className="btn-ghost text-sm" onClick={() => setOpen(allOpen ? new Set() : new Set(withAcc.map((r) => r.key)))}>
                   {allOpen ? 'Thu gọn tất cả phụ kiện' : 'Mở tất cả phụ kiện'}
                 </button>
               )}
+              </div>
             </div>
             <table className="mt-2 w-full">
               <thead>
@@ -115,9 +191,13 @@ export function BusinessStatsPage() {
                   const isOpen = open.has(r.key);
                   return (
                     <Fragment key={r.key}>
-                      <tr className={clsx(r.accessories.length && 'cursor-pointer hover:bg-paper')} onClick={r.accessories.length ? () => toggle(r.key) : undefined}>
+                      <tr
+                        ref={(el) => { if (el) rowEls.current.set(`/${r.key}`, el); else rowEls.current.delete(`/${r.key}`); }}
+                        className={clsx(r.accessories.length && 'cursor-pointer hover:bg-paper', drag?.group === '' && drag.key === r.key && 'relative z-10 bg-sky-50 shadow-md')}
+                        onClick={r.accessories.length ? () => toggle(r.key) : undefined}>
                         <td className="td">
                           <div className="flex items-start gap-1.5">
+                            {handle('', r.key, rows.map((x) => x.key), r.name)}
                             {r.accessories.length ? (
                               <button
                                 type="button"
@@ -136,8 +216,12 @@ export function BusinessStatsPage() {
                         <td className="td hidden md:table-cell"><Bar r={r} max={max} /></td>
                       </tr>
                       {isOpen && r.accessories.map((a) => (
-                        <tr key={`${r.key}/${a.key}`} className="bg-paper/60 text-sm">
-                          <td className="td pl-12"><ItemName r={a} accessory /></td>
+                        <tr
+                          key={`${r.key}/${a.key}`}
+                          ref={(el) => { if (el) rowEls.current.set(`${r.key}/${a.key}`, el); else rowEls.current.delete(`${r.key}/${a.key}`); }}
+                          className={clsx('bg-paper/60 text-sm', drag?.group === r.key && drag.key === a.key && 'relative z-10 bg-sky-50 shadow-md')}
+                        >
+                          <td className="td pl-10"><div className="flex items-start gap-1.5">{handle(r.key, a.key, r.accessories.map((x) => x.key), a.name)}<ItemName r={a} accessory /></div></td>
                           <Nums r={a} />
                           <td className="td hidden md:table-cell" />
                         </tr>
