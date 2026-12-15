@@ -1,9 +1,9 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { CheckCircle2, ChevronDown, ChevronRight, Clock4, Hammer } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { Navigate } from 'react-router';
-import { ErrorBox, Field, PageHeader, Spinner, StatCard } from '../components/ui';
+import { ErrorBox, Field, PageHeader, Spinner } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { PERM } from '../lib/types';
@@ -87,18 +87,11 @@ export function BusinessStatsPage() {
       </div>
 
       {q.isLoading ? <Spinner /> : q.error ? <ErrorBox error={q.error} /> : d && (
-        <>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <StatCard label="Đã làm" value={n(d.summary.done)} tone="jade" icon={CheckCircle2} hint={`${d.summary.tasks.done} công việc hoàn thành · ${d.rangeLabel}`} />
-            <StatCard label="Đang làm" value={n(d.summary.doing)} tone="sky" icon={Hammer} hint={`${d.summary.tasks.doing} công việc · đã xong ${n(d.summary.doingDone)}`} />
-            <StatCard label="Sẽ làm" value={n(d.summary.todo)} tone="amber" icon={Clock4} hint={`${d.summary.tasks.todo} công việc chưa bắt đầu hoặc tạm dừng`} />
-          </div>
-
           <div className="card overflow-x-auto">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
               <div>
                 <h2 className="font-semibold text-ink">Theo hàng hóa</h2>
-                <p className="text-sm text-muted">Số trên thẻ chỉ tính hàng chính. Phụ kiện được thu gọn, bấm vào hàng chính để xem.</p>
+                <p className="text-sm text-muted">Đã làm tính trong {d.rangeLabel}. Phụ kiện được thu gọn, bấm vào hàng chính để xem.</p>
               </div>
               {withAcc.length > 0 && (
                 <button type="button" className="btn-ghost text-sm" onClick={() => setOpen(allOpen ? new Set() : new Set(withAcc.map((r) => r.key)))}>
@@ -161,7 +154,6 @@ export function BusinessStatsPage() {
               <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-amber/70" />Sẽ làm: chưa bắt đầu hoặc tạm dừng</span>
             </div>
           </div>
-        </>
       )}
     </div>
   );
