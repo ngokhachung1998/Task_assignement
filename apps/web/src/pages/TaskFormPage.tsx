@@ -44,6 +44,16 @@ function selectedItems(products: Product[], value: Record<string, number>, custo
 
 const qtyOf = (q: number) => Math.max(1, Math.floor(q) || 1);
 
+/**
+ * Số phụ kiện khi đổi số lượng hàng chính từ `from` sang `to`: phụ kiện đang theo định mức
+ * (bằng hoặc gấp đúng k lần số hàng chính, ví dụ 1 hay 2 cái/bộ) đổi theo cùng định mức;
+ * số người dùng đã tự sửa lệch định mức thì giữ nguyên.
+ */
+export function followQty(acc: number, from: number, to: number): number {
+  if (!from || from === to || acc % from !== 0) return acc;
+  return (acc / from) * to;
+}
+
 /** Tích chọn hàng chính, phụ kiện đi kèm (thu gọn được), điền số lượng; thêm hàng ngoài danh mục */
 function ItemsPicker({ products, value, onChange, custom, onCustomChange }: {
   products: Product[]; value: Record<string, number>; onChange: (v: Record<string, number>) => void;
@@ -54,8 +64,8 @@ function ItemsPicker({ products, value, onChange, custom, onCustomChange }: {
   const toggle = (id: string, on: boolean, qty = 1, also: Product[] = [], parentId?: string) => {
     const n = { ...value };
     if (on) {
-      n[id] = n[id] || qty;
       if (parentId) n[parentId] = n[parentId] || 1; // chọn phụ kiện thì tự chọn hàng chính đi kèm
+      n[id] = n[id] || (parentId ? n[parentId] : qty); // phụ kiện mới tích lấy theo số lượng hàng chính
     }
     else {
       delete n[id];
@@ -64,13 +74,27 @@ function ItemsPicker({ products, value, onChange, custom, onCustomChange }: {
     }
     onChange(n);
   };
-  const setQty = (id: string, q: number) => onChange({ ...value, [id]: qtyOf(q) });
+  /** Đổi số lượng; nếu là hàng chính thì phụ kiện đã tích (cả phụ kiện tự thêm) đổi theo */
+  const setQty = (id: string, q: number) => {
+    const from = value[id], to = qtyOf(q);
+    const n = { ...value, [id]: to };
+    for (const a of products.find((p) => p.id === id)?.accessories ?? []) if (n[a.id]) n[a.id] = followQty(n[a.id], from, to);
+    onChange(n);
+    syncCustomAcc(id, from, to);
+  };
+  const syncCustomAcc = (parentId: string, from: number, to: number) => {
+    if (custom.some((c) => c.parentId === parentId))
+      onCustomChange(custom.map((c) => (c.parentId === parentId ? { ...c, quantity: followQty(c.quantity, from, to) } : c)));
+  };
   const patchCustom = (id: string, patch: Partial<CustomItem>) => onCustomChange(custom.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  const setCustomMainQty = (m: CustomItem, to: number) =>
+    onCustomChange(custom.map((c) => (c.id === m.id ? { ...c, quantity: to } : c.parentId === m.id ? { ...c, quantity: followQty(c.quantity, m.quantity, to) } : c)));
   const removeCustom = (id: string) => onCustomChange(custom.filter((c) => c.id !== id && c.parentId !== id));
   const addCustom = (parentId: string | null) => {
     if (parentId && products.some((p) => p.id === parentId) && !value[parentId]) onChange({ ...value, [parentId]: 1 });
     if (parentId) setOpen({ ...open, [parentId]: true });
-    onCustomChange([...custom, { id: newId(), name: '', unit: 'Cái', quantity: 1, parentId }]);
+    const parentQty = parentId ? value[parentId] ?? custom.find((c) => c.id === parentId)?.quantity ?? 1 : 1;
+    onCustomChange([...custom, { id: newId(), name: '', unit: 'Cái', quantity: parentQty, parentId }]);
   };
 
   const qtyBox = (label: string, q: number, set: (q: number) => void, unit: React.ReactNode) => (
@@ -104,7 +128,7 @@ function ItemsPicker({ products, value, onChange, custom, onCustomChange }: {
     <div key={c.id} className={`flex flex-wrap items-center gap-2 py-2 pr-3 ${accessory ? 'pl-[4.25rem]' : 'pl-3'}`}>
       <input className="input min-h-9 min-w-40 flex-1" placeholder={accessory ? 'Tên phụ kiện, ví dụ: Dây loa' : 'Tên hàng hóa, ví dụ: Loa'} value={c.name} maxLength={200}
         onChange={(e) => patchCustom(c.id, { name: e.target.value })} aria-label="Tên hàng hóa ngoài danh mục" autoFocus={!c.name} />
-      {qtyBox(c.name || 'hàng hóa', c.quantity, (q) => patchCustom(c.id, { quantity: qtyOf(q) }),
+      {qtyBox(c.name || 'hàng hóa', c.quantity, (q) => (accessory ? patchCustom(c.id, { quantity: qtyOf(q) }) : setCustomMainQty(c, qtyOf(q))),
         <input className="input min-h-9 w-20" value={c.unit} maxLength={30} placeholder="Cái" onChange={(e) => patchCustom(c.id, { unit: e.target.value })} aria-label="Đơn vị" />)}
       <button type="button" className="flex size-8 items-center justify-center rounded text-muted hover:bg-seal-50 hover:text-seal" onClick={() => removeCustom(c.id)} title="Xóa" aria-label="Xóa hàng hóa">
         <X className="size-4" />
