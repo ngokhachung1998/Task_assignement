@@ -11,6 +11,7 @@ import { registerServiceWorker } from './lib/pwa';
 import { ForcedPasswordPage, ForgotPasswordPage, LoginPage, ResetPasswordPage } from './pages/AuthPages';
 import { ChatPage } from './pages/ChatPage';
 import { CustomersPage } from './pages/CustomersPage';
+import { BusinessStatsPage } from './pages/BusinessStatsPage';
 import { CalendarPage } from './pages/CalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { InvoicesPage } from './pages/InvoicesPage';
@@ -83,6 +84,7 @@ createRoot(document.getElementById('root')!).render(
                 <Route path="customers" element={<CustomersPage />} />
                 <Route path="org" element={<OrgPage />} />
                 <Route path="reports" element={<ReportsPage />} />
+                <Route path="business" element={<BusinessStatsPage />} />
                 <Route path="notifications" element={<NotificationsPage />} />
                 <Route path="settings" element={<SettingsPage />} />
                 <Route path="profile" element={<ProfilePage />} />

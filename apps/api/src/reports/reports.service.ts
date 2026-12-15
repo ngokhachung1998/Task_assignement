@@ -10,6 +10,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SettingsService } from '../settings/settings.service';
 import { OPEN_STATUSES } from '../tasks/task-access.service';
 import { STATUS_LABEL } from '../tasks/tasks.service';
+import { aggregateBusiness } from './business-stats';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const PdfPrinter = require('pdfmake/src/printer');
@@ -140,6 +141,29 @@ export class ReportsService {
       groups: [...groups.values()].map((g) => ({ ...g, onTimeRate: g.completed ? Math.round((g.onTime / g.completed) * 100) : null })).sort((a, b) => b.total - a.total),
       items: items.map(({ participants, ...i }) => i),
     };
+  }
+
+  /**
+   * Thống kê kinh doanh: số hàng hóa đã làm (công việc hoàn thành trong kỳ), đang làm và sẽ làm (hiện tại) của công việc sản xuất/kinh doanh.
+   * Người có quyền xem thống kê kinh doanh thấy toàn bộ công ty.
+   */
+  async business(f: { period?: ReportFilter['period']; from?: string; to?: string; taskTypeId?: string; customerId?: string }) {
+    const r = this.resolveRange(f);
+    // Chỉ công việc sản xuất/kinh doanh (cùng định nghĩa với chọn khách hàng, hàng hóa khi giao việc) có khai báo hàng hóa
+    const typeIds = [...(await this.settings.productionTypeIds())];
+    const hasItems: Prisma.TaskWhereInput = { deletedAt: null, parentTaskId: null, taskTypeId: { in: typeIds }, status: { not: 'CANCELLED' }, NOT: { items: { equals: [] } } };
+    const and: Prisma.TaskWhereInput[] = [
+      hasItems,
+      { OR: [{ status: { not: 'COMPLETED' } }, r.from || r.to ? { status: 'COMPLETED', completedAt: { gte: r.from, lte: r.to } } : { status: 'COMPLETED' }] },
+    ];
+    if (f.taskTypeId) and.push({ taskTypeId: f.taskTypeId });
+    if (f.customerId) and.push({ customerId: f.customerId });
+    const [tasks, taskTypes, customers] = await Promise.all([
+      this.prisma.task.findMany({ where: { AND: and }, select: { status: true, items: true }, take: 50000 }),
+      this.prisma.taskType.findMany({ where: { id: { in: typeIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      this.prisma.customer.findMany({ where: { tasks: { some: hasItems } }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } }),
+    ]);
+    return { rangeLabel: r.label, taskTypes, customers, ...aggregateBusiness(tasks) };
   }
 
   /** Khối lượng công việc đang mở theo nhân viên và phòng ban */

@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   TASK_REOPEN: { code: 'task.reopen', module: 'tasks', description: 'Mở lại công việc đã hoàn thành' },
   REPORT_VIEW: { code: 'report.view', module: 'reports', description: 'Xem báo cáo trong phạm vi' },
   REPORT_EXPORT: { code: 'report.export', module: 'reports', description: 'Xuất báo cáo Excel/PDF' },
+  BUSINESS_VIEW: { code: 'business.view', module: 'reports', description: 'Xem thống kê kinh doanh (hàng hóa đã làm, đang làm, sẽ làm)' },
   AUDIT_VIEW_ALL: { code: 'audit.view.all', module: 'audit', description: 'Xem toàn bộ nhật ký' },
   BACKUP_MANAGE: { code: 'backup.manage', module: 'backup', description: 'Sao lưu và khôi phục dữ liệu' },
 } as const;

@@ -1176,4 +1176,23 @@ describe('Khách hàng tối giản và danh mục hàng hóa theo loại công 
     expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: day, custom: true, name: 'Dây', quantity: 1, parentProductId: loa }] }))).status).toBe(400);
     expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: tu.body.id, custom: true, name: 'Giả', quantity: 1 }] }))).status).toBe(400);
   });
+  it('thống kê kinh doanh: chỉ người có quyền xem, cộng hàng chính theo đã làm/đang làm/sẽ làm, phụ kiện nằm dưới hàng chính', async () => {
+    expect((await as('tp.kinhdoanh').get('/reports/business')).status).toBe(403);
+    expect((await as('nv.nam').get('/reports/business')).status).toBe(403);
+    const r = await as('admin').get('/reports/business');
+    expect(r.status).toBe(200);
+    const cum = r.body.rows.find((x: any) => x.name === 'Cụm thu');
+    // "Lắp đặt cụm thu" (4, đã xong 2) và "Lắp loa" (1) đều đang thực hiện
+    expect(cum).toEqual(expect.objectContaining({ doing: 5, doingDone: 2, done: 0, todo: 0, tasks: 2 }));
+    expect(cum.accessories.map((a: any) => [a.name, a.doing]).sort()).toEqual([['Anten 4G', 4], ['Jack nối', 2]]);
+    const loa = r.body.rows.find((x: any) => x.name === 'Loa');
+    expect(loa.custom).toBe(true);
+    expect(loa.accessories.map((a: any) => [a.name, a.unit, a.doing])).toEqual([['Dây loa', 'Mét', 50]]);
+    // Thẻ tổng chỉ tính hàng chính
+    expect(r.body.summary.doing).toBe(r.body.rows.reduce((s: number, x: any) => s + x.doing, 0));
+    expect(r.body.taskTypes.map((t: any) => t.id)).toEqual(expect.arrayContaining([ids.THUONG_XUYEN, ids.CAN_BAO_CAO]));
+    // Gán quyền cho vai trò khác thì xem được
+    const perms = await as('admin').get('/roles/permissions');
+    expect(perms.body.some((p: any) => p.code === 'business.view')).toBe(true);
+  });
 });

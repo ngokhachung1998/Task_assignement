@@ -67,6 +67,7 @@ export const PERM = {
   TASK_VIEW_ALL: 'task.view.all',
   REPORT_VIEW: 'report.view',
   REPORT_EXPORT: 'report.export',
+  BUSINESS_VIEW: 'business.view',
   AUDIT_VIEW_ALL: 'audit.view.all',
   BACKUP_MANAGE: 'backup.manage',
   TASK_APPROVE_ANY: 'task.approve.any',
