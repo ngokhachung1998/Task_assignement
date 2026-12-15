@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { fDate, invoiceStep } from '../lib/format';
 import { Paged, TaskListItem } from '../lib/types';
 import { SignedInvoiceDialog, useDocPreview } from './TaskDetailPage';
-import { useCustomers, useRefData } from './TaskListPage';
+import { TaskCounts, useCustomers, useRefData } from './TaskListPage';
 
 /** Các tab theo bước hóa đơn; "done" là hóa đơn đã xong trong tháng */
 const TABS = [
@@ -159,7 +159,7 @@ export function InvoicesPage() {
               <tbody>
                 {q.data.items.map((t) => (
                   <tr key={t.id} className="cursor-pointer hover:bg-ink-50/50" onClick={() => nav(`/tasks/${t.id}`)}>
-                    <td className="td"><Link to={`/tasks/${t.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{t.title}</Link><div className="text-xs text-muted tabular">{t.code} · {t.taskType.name}</div></td>
+                    <td className="td"><Link to={`/tasks/${t.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{t.title}</Link><div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted"><span className="tabular">{t.code} · {t.taskType.name}</span><TaskCounts t={t} /></div></td>
                     <td className="td"><CustomerTag c={t.customer} full /></td>
                     <td className="td tabular"><span className="inline-flex items-center gap-1">{t.noInvoice ? <span className="text-muted">Không cần hóa đơn</span> : t.invoiceNo}{eye(t)}</span></td>
                     <td className="td tabular">{fDate(t.invoicedAt)}</td>
@@ -183,6 +183,7 @@ export function InvoicesPage() {
                       <td className="td max-w-sm">
                         <Link to={`/tasks/${t.id}`} className="font-medium text-ink hover:underline" onClick={(e) => e.stopPropagation()}>{t.title}</Link>
                         <div className="text-xs text-muted tabular">{t.code} · {t.taskType.name}{t.status !== 'COMPLETED' && ' · việc chưa xong'}</div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-muted tabular empty:hidden"><TaskCounts t={t} /></div>
                       </td>
                       <td className="td max-w-56">
                         <CustomerTag c={t.customer} full />
