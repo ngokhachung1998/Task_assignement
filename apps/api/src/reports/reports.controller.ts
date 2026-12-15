@@ -25,6 +25,14 @@ class ReportQuery {
   @IsOptional() @IsIn(['xlsx', 'pdf']) format?: 'xlsx' | 'pdf';
 }
 
+class BusinessQuery {
+  @IsOptional() @IsIn(['day', 'week', 'month', 'quarter', 'year', 'custom']) period?: 'day' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
+  @IsOptional() @IsDateString() from?: string;
+  @IsOptional() @IsDateString() to?: string;
+  @IsOptional() @IsUUID() taskTypeId?: string;
+  @IsOptional() @IsUUID() customerId?: string;
+}
+
 @Controller('reports')
 export class ReportsController {
   constructor(private svc: ReportsService, private audit: AuditService) {}
@@ -38,6 +46,13 @@ export class ReportsController {
   @Get('workload')
   workload(@CurrentUser() u: AuthUser) {
     return this.svc.workload(u);
+  }
+
+  /** Thống kê kinh doanh: hàng hóa đã làm, đang làm, sẽ làm */
+  @RequirePermission(P.BUSINESS_VIEW)
+  @Get('business')
+  business(@Query() q: BusinessQuery) {
+    return this.svc.business(q);
   }
 
   @Get('tasks/export')

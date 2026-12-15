@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import {
-  Bell, BarChart3, Building2, Download, Receipt, Users, CalendarDays, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
+  Bell, BarChart3, PackageSearch, Building2, Download, Receipt, Users, CalendarDays, ClipboardList, FolderKanban, Inbox, LayoutDashboard, ListChecks, LogOut, Menu, MessageCircle, MoreHorizontal, Network, Search, Send, Settings, Stamp, User, X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
@@ -100,6 +100,7 @@ export function Layout() {
     { to: '/calendar', group: 'Công việc', label: 'Lịch công việc', icon: CalendarDays, show: true },
     { to: '/org', group: 'Hệ thống', label: 'Phòng ban và nhân sự', icon: Network, show: isMgr || can(PERM.ORG_MANAGE, PERM.USER_MANAGE) },
     { to: '/reports', group: 'Hệ thống', label: 'Báo cáo thống kê', icon: BarChart3, show: true },
+    { to: '/business', group: 'Hệ thống', label: 'Thống kê kinh doanh', icon: PackageSearch, show: can(PERM.BUSINESS_VIEW) },
     { to: '/settings', group: 'Hệ thống', label: 'Cấu hình hệ thống', icon: Settings, show: showSettings },
   ].filter((i) => i.show);
 
