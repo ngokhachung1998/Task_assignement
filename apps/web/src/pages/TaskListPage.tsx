@@ -45,6 +45,16 @@ export function useRefData() {
   return { types: types.data ?? [], priorities: priorities.data ?? [], departments: departments.data ?? [] };
 }
 
+/** Số trao đổi và tài liệu đính kèm của việc (ẩn khi bằng 0) */
+export function TaskCounts({ t }: { t: Pick<TaskListItem, '_count'> }) {
+  return (
+    <>
+      {t._count.comments > 0 && <span className="inline-flex items-center gap-0.5" title={`${t._count.comments} trao đổi`}><MessageSquare className="size-3" aria-hidden />{t._count.comments}<span className="sr-only"> trao đổi</span></span>}
+      {t._count.documents > 0 && <span className="inline-flex items-center gap-0.5" title={`${t._count.documents} tài liệu`}><Paperclip className="size-3" aria-hidden />{t._count.documents}<span className="sr-only"> tài liệu</span></span>}
+    </>
+  );
+}
+
 export function useCustomers(all = false) {
   return useQuery({ queryKey: ['customers', all], queryFn: () => api.get<Customer[]>('/customers', all ? { all: '1' } : undefined), staleTime: 60000 });
 }
@@ -255,8 +265,7 @@ export function TaskListPage() {
                             <span className="tabular">{t.code}</span>
                             <PriorityTag p={t.priority} />
                             <span>{t.taskType.name}</span>
-                            {t._count.comments > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare className="size-3" />{t._count.comments}</span>}
-                            {t._count.documents > 0 && <span className="inline-flex items-center gap-0.5"><Paperclip className="size-3" />{t._count.documents}</span>}
+                            <TaskCounts t={t} />
                           </div>
                         </td>
                         {showCustomerCol && (
