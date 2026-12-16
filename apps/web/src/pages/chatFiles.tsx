@@ -111,6 +111,15 @@ function useBlobUrl(roomId: string, f: FileMeta) {
   return { url, err };
 }
 
+export function ImageThumb({ roomId, f, onOpen }: { roomId: string; f: FileMeta; onOpen: (url: string) => void }) {
+  const { url, err } = useBlobUrl(roomId, f);
+  return (
+    <button type="button" className="block aspect-square w-full overflow-hidden rounded-md bg-ink-50 cursor-zoom-in" onClick={() => url && onOpen(url)} aria-label={`Xem ảnh ${f.name}`}>
+      {url ? <img src={url} alt={f.name} className="size-full object-cover" loading="lazy" /> : <span className="grid size-full place-items-center text-muted">{err ? <FileImage className="size-5" /> : <Loader2 className="size-5 animate-spin" />}</span>}
+    </button>
+  );
+}
+
 function ImageAttachment({ roomId, f, onOpen }: { roomId: string; f: FileMeta; onOpen: (url: string) => void }) {
   const { url, err } = useBlobUrl(roomId, f);
   const ratio = f.w && f.h ? `${f.w} / ${f.h}` : '4 / 3';
@@ -122,7 +131,8 @@ function ImageAttachment({ roomId, f, onOpen }: { roomId: string; f: FileMeta; o
   );
 }
 
-function FileAttachment({ roomId, f, mine }: { roomId: string; f: FileMeta; mine: boolean }) {
+/** Thẻ tệp: Word/Excel bấm để xem trước, tệp khác bấm để tải. `meta` thay dòng phụ (dùng trong kho lưu trữ) */
+export function FileAttachment({ roomId, f, mine, meta, className }: { roomId: string; f: FileMeta; mine: boolean; meta?: string; className?: string }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState(false);
   const [view, setView] = useState<{ blob: Blob; kind: OfficeKind } | null>(null);
@@ -145,14 +155,14 @@ function FileAttachment({ roomId, f, mine }: { roomId: string; f: FileMeta; mine
     <>
       <button
         type="button"
-        className={clsx('flex w-64 max-w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left cursor-pointer', mine ? 'bg-white/10 hover:bg-white/15' : 'bg-paper ring-1 ring-line hover:bg-ink-50')}
+        className={clsx(className ?? 'w-64 max-w-full', 'flex items-center gap-2.5 rounded-xl px-3 py-2 text-left cursor-pointer', mine ? 'bg-white/10 hover:bg-white/15' : 'bg-paper ring-1 ring-line hover:bg-ink-50')}
         onClick={open}
         aria-label={kind ? `Xem trước ${f.name}` : `Tải xuống ${f.name}`}
       >
         <Icon className="size-8 shrink-0 opacity-80" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-medium">{f.name}</span>
-          <span className={clsx('block text-xs', mine ? 'text-white/70' : 'text-muted')}>{err ? 'Không tải được tệp' : kind ? `${fileSize(f.size)} · Bấm để xem` : fileSize(f.size)}</span>
+          <span className={clsx('block text-xs', mine ? 'text-white/70' : 'text-muted')}>{err ? 'Không tải được tệp' : meta ? `${fileSize(f.size)} · ${meta}` : kind ? `${fileSize(f.size)} · Bấm để xem` : fileSize(f.size)}</span>
         </span>
         {busy ? <Loader2 className="size-4 animate-spin" /> : kind ? <Eye className="size-4 opacity-70" aria-hidden /> : <Download className="size-4 opacity-70" aria-hidden />}
       </button>
@@ -192,7 +202,7 @@ export function Attachments({ roomId, files, mine }: { roomId: string; files: Fi
   );
 }
 
-function Lightbox({ url, f, roomId, onClose }: { url: string; f: FileMeta; roomId: string; onClose: () => void }) {
+export function Lightbox({ url, f, roomId, onClose }: { url: string; f: FileMeta; roomId: string; onClose: () => void }) {
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     document.addEventListener('keydown', k);

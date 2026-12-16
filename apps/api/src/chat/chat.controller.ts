@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import { memoryStorage } from 'multer';
 import { AuthUser } from '../common/auth-user';
 import { CurrentUser, ReqMeta, RequestMeta } from '../common/decorators';
-import { AddMembersDto, CreateRoomDto, MessagesQuery, RenameRoomDto, SendMessageDto } from './chat.dto';
+import { AddMembersDto, CreateRoomDto, LibraryQuery, MessagesQuery, RenameRoomDto, SendMessageDto } from './chat.dto';
 import { ChatService, chatMaxFileBytes } from './chat.service';
 
 /** Tin nhắn nội bộ. Không có endpoint quản trị: không ai xem được phòng mình không tham gia. */
@@ -63,6 +63,12 @@ export class ChatController {
   @Get('rooms/:id/messages')
   messages(@Param('id', ParseUUIDPipe) id: string, @Query() q: MessagesQuery, @CurrentUser() u: AuthUser) {
     return this.chat.messages(u, id, q);
+  }
+
+  /** Kho lưu trữ: ảnh, tệp, link đã gửi trong cuộc trò chuyện (mới nhất trước) */
+  @Get('rooms/:id/library')
+  library(@Param('id', ParseUUIDPipe) id: string, @Query() q: LibraryQuery, @CurrentUser() u: AuthUser) {
+    return this.chat.library(u, id, q);
   }
 
   @Post('rooms/:id/messages')

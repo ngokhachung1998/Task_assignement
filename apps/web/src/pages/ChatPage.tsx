@@ -1,15 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
 import { format, isToday, isYesterday } from 'date-fns';
-import { ArrowLeft, Paperclip, LogOut, MessageCirclePlus, Pencil, Search, SendHorizontal, ShieldCheck, Undo2, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, FolderOpen, Paperclip, LogOut, MessageCirclePlus, Pencil, Search, SendHorizontal, ShieldCheck, Undo2, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { KeyboardEvent, MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { Avatar, Empty, ErrorBox, Field, Modal, Spinner, Tabs, UserPicker, useToast } from '../components/ui';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
-import { sendMessage, type ChatMessage as Msg, type ChatPayload } from '../lib/chat';
+import { sendMessage, splitLinks, linkHref, type ChatMessage as Msg, type ChatPayload } from '../lib/chat';
 import { subscribe } from '../lib/socket';
 import { Attachments, fileLabel, PendingFiles, uploadFile } from './chatFiles';
+import { LibraryPanel } from './chatLibrary';
 import { TaskCard, taskLabel } from './chatTask';
 import { UserLite } from '../lib/types';
 
@@ -48,7 +49,7 @@ export function ChatPage() {
 
   const list = (rooms.data ?? []).filter((r) => roomTitle(r, me.id).toLowerCase().includes(q.toLowerCase()));
   return (
-    <div className="card grid h-[calc(100dvh-11rem)] min-h-[420px] overflow-hidden lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[320px_1fr]">
+    <div className="card grid grid-cols-1 h-[calc(100dvh-11rem)] min-h-[420px] overflow-hidden lg:h-[calc(100dvh-8.5rem)] lg:grid-cols-[320px_1fr]">
       <aside className={clsx('flex min-h-0 flex-col border-line lg:border-r', roomId && 'hidden lg:flex')}>
         <div className="flex items-center justify-between gap-2 px-4 pb-2 pt-4">
           <h1 className="text-lg font-semibold text-ink">Tin nhắn</h1>
@@ -66,7 +67,7 @@ export function ChatPage() {
         </ul>
         <p className="flex items-center gap-1.5 border-t border-line px-4 py-2.5 text-xs text-muted"><ShieldCheck className="size-3.5 text-jade" /> Chỉ người trong cuộc trò chuyện đọc được.</p>
       </aside>
-      <section className={clsx('min-h-0', !roomId && 'hidden lg:block')}>
+      <section className={clsx('min-h-0 min-w-0', !roomId && 'hidden lg:block')}>
         {roomId ? <Conversation key={roomId} roomId={roomId} /> : <div className="grid h-full place-items-center p-6"><Empty title="Chọn một cuộc trò chuyện" hint="Hoặc bấm Mới để bắt đầu." /></div>}
       </section>
       {creating && <NewChat onClose={() => setCreating(false)} />}
@@ -169,7 +170,7 @@ function Conversation({ roomId }: { roomId: string }) {
   const [hasMore, setHasMore] = useState(true);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const [panel, setPanel] = useState(false);
+  const [panel, setPanel] = useState<'members' | 'library' | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const loc = useLocation();
@@ -198,12 +199,14 @@ function Conversation({ roomId }: { roomId: string }) {
       subscribe('chat:message', (d: { roomId: string; message: Msg }) => {
         if (d.roomId !== roomId) return;
         setMsgs((x) => (x.some((m) => m.id === d.message.id) ? x : [...x, d.message]));
+        qc.invalidateQueries({ queryKey: ['chat-library', roomId] });
         setTimeout(() => scrollEnd(true), 30);
         markRead();
       }),
       subscribe('chat:recall', (d: { roomId: string; messageId: string }) => {
         if (d.roomId !== roomId) return;
         setMsgs((x) => x.map((m) => (m.id === d.messageId ? { ...m, recalledAt: new Date().toISOString(), payload: null } : m)));
+        qc.invalidateQueries({ queryKey: ['chat-library', roomId] });
       }),
       subscribe('chat:room', (d: { roomId: string; removed?: boolean }) => {
         if (d.roomId !== roomId) return;
@@ -246,6 +249,7 @@ function Conversation({ roomId }: { roomId: string }) {
       for (const f of files) metas.push(await uploadFile(roomId, f));
       const m = await sendMessage(roomId, { text, attachments: metas.map(({ size: _s, ...a }) => a) });
       setMsgs((x) => (x.some((y) => y.id === m.id) ? x : [...x, m]));
+      qc.invalidateQueries({ queryKey: ['chat-library', roomId] });
       setDraft('');
       setFiles([]);
       setTimeout(() => scrollEnd(true), 30);
@@ -271,7 +275,7 @@ function Conversation({ roomId }: { roomId: string }) {
   const other = r.type === 'DIRECT' ? r.members.find((m) => m.id !== me.id) : null;
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center gap-3 border-b border-line px-3 py-2.5 sm:px-4">
           <Link to="/chat" className="btn-ghost min-h-10 px-2 lg:hidden" aria-label="Quay lại danh sách"><ArrowLeft className="size-5" /></Link>
@@ -280,7 +284,8 @@ function Conversation({ roomId }: { roomId: string }) {
             <h2 className="truncate font-semibold text-ink">{title}</h2>
             <p className="truncate text-xs text-muted">{r.type === 'GROUP' ? `${r.members.length} thành viên` : [other?.position?.name, other?.department?.name].filter(Boolean).join(', ')}</p>
           </div>
-          {r.type === 'GROUP' && <button className="btn-ghost min-h-10 px-2.5" onClick={() => setPanel((x) => !x)} aria-expanded={panel} aria-label="Thành viên nhóm"><Users className="size-5" /></button>}
+          <button className="btn-ghost min-h-10 px-2.5" onClick={() => setPanel((x) => (x === 'library' ? null : 'library'))} aria-expanded={panel === 'library'} aria-label="Ảnh, file, link đã gửi" title="Ảnh, file, link đã gửi"><FolderOpen className="size-5" /></button>
+          {r.type === 'GROUP' && <button className="btn-ghost min-h-10 px-2.5" onClick={() => setPanel((x) => (x === 'members' ? null : 'members'))} aria-expanded={panel === 'members'} aria-label="Thành viên nhóm" title="Thành viên nhóm"><Users className="size-5" /></button>}
         </header>
         <div ref={scroller} onClick={onAreaClick} className="min-h-0 flex-1 overflow-y-auto bg-paper px-3 py-4 sm:px-5" aria-live="polite">
           {hasMore && msgs.length >= 50 && <div className="mb-3 text-center"><button className="btn-secondary min-h-8 text-xs" onClick={loadOlder}>Xem tin nhắn cũ hơn</button></div>}
@@ -321,7 +326,7 @@ function Conversation({ roomId }: { roomId: string }) {
                         <>
                           {t?.k && <div className={clsx(t.t && 'mb-1.5')}><TaskCard task={t.k} mine={mine} /></div>}
                           {!!t?.f?.length && <div className={clsx(t.t && 'mb-1.5')}><Attachments roomId={roomId} files={t.f} mine={mine} /></div>}
-                          {t?.t && <span className="whitespace-pre-wrap break-words">{t.t}</span>}
+                          {t?.t && <span className="whitespace-pre-wrap break-words"><LinkedText text={t.t} mine={mine} /></span>}
                         </>
                       )}
                       <div className={clsx('mt-0.5 text-right text-[11px]', mine ? 'text-white/60' : 'text-muted')}>{format(new Date(m.createdAt), 'HH:mm')}</div>
@@ -357,8 +362,24 @@ function Conversation({ roomId }: { roomId: string }) {
           </form>
           </div>
       </div>
-      {panel && r.type === 'GROUP' && <MembersPanel room={r} onClose={() => setPanel(false)} />}
+      {panel === 'members' && r.type === 'GROUP' && <MembersPanel room={r} onClose={() => setPanel(null)} />}
+      {panel === 'library' && <LibraryPanel roomId={roomId} members={r.members} meId={me.id} onClose={() => setPanel(null)} />}
     </div>
+  );
+}
+
+/** Chữ trong tin nhắn, link thành liên kết bấm được (mở thẻ mới) */
+function LinkedText({ text, mine }: { text: string; mine: boolean }) {
+  return (
+    <>
+      {splitLinks(text).map((p, i) =>
+        p.link ? (
+          <a key={i} href={linkHref(p.text)} target="_blank" rel="noopener noreferrer" className={clsx('[overflow-wrap:anywhere] underline underline-offset-2', mine ? 'text-white' : 'text-sky')}>{p.text}</a>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
   );
 }
 

@@ -620,6 +620,39 @@ describe('Tin nhắn nội bộ', () => {
     expect((await send('nv.nam', group, { text: 'tiếp tục' })).status).toBe(201);
   });
 
+  it('kho lưu trữ: ảnh, tệp, link đã gửi; lọc theo người gửi và tên; chỉ thành viên xem được', async () => {
+    const room = (await as('nv.nam').post('/chat/rooms', { type: 'GROUP', name: 'Kho lưu trữ', memberIds: [ids['nv.linh']] })).body.id;
+    const upload = async (who: string, name: string) =>
+      (await request(http).post(`/api/v1/chat/rooms/${room}/attachments`).set('Authorization', `Bearer ${tokens[who]}`).attach('file', Buffer.from('x'.repeat(20)), name)).body.id as string;
+    const img = await upload('nv.nam', 'anh.png');
+    const doc = await upload('nv.linh', 'hop-dong.pdf');
+    expect((await send('nv.nam', room, { text: 'ảnh nè', attachments: [{ id: img, name: 'anh.png', type: 'image/png', w: 10, h: 10 }] })).status).toBe(201);
+    expect((await send('nv.linh', room, { attachments: [{ id: doc, name: 'hop-dong.pdf', type: 'application/pdf' }] })).status).toBe(201);
+    expect((await send('nv.linh', room, { text: 'Xem (https://example.com/a?b=1) và www.test.vn/x, https://example.com/a?b=1.' })).status).toBe(201);
+    const recalled = await send('nv.nam', room, { text: 'https://bi-thu-hoi.vn' });
+    await as('nv.nam').post(`/chat/rooms/${room}/messages/${recalled.body.id}/recall`);
+    const lib = (who: string, q: object) => as(who).get(`/chat/rooms/${room}/library`).query(q);
+
+    const media = await lib('nv.linh', { kind: 'media' });
+    expect(media.status).toBe(200);
+    expect(media.body.items.map((x: any) => x.file.name)).toEqual(['anh.png']);
+    expect(media.body.next).toBeNull();
+    expect((await lib('nv.linh', { kind: 'file' })).body.items.map((x: any) => x.file.name)).toEqual(['hop-dong.pdf']);
+    expect((await lib('nv.linh', { kind: 'file', q: 'HOP' })).body.items).toHaveLength(1);
+    expect((await lib('nv.linh', { kind: 'file', q: 'khong-co' })).body.items).toHaveLength(0);
+    expect((await lib('nv.linh', { kind: 'file', senderId: ids['nv.nam'] })).body.items).toHaveLength(0);
+    const links = (await lib('nv.nam', { kind: 'link' })).body.items;
+    expect(links.map((x: any) => x.url)).toEqual(['https://example.com/a?b=1', 'www.test.vn/x']);
+    // tìm theo địa chỉ hoặc nội dung tin nhắn chứa link
+    expect((await lib('nv.nam', { kind: 'link', q: 'test.vn' })).body.items).toHaveLength(2);
+    expect((await lib('nv.nam', { kind: 'link', q: 'zzz' })).body.items).toHaveLength(0);
+    expect((await lib('nv.nam', { kind: 'nope' })).status).toBe(400);
+    // phân trang
+    const p1 = await lib('nv.nam', { kind: 'link', limit: 1 });
+    expect(p1.body.items).toHaveLength(2);
+    for (const who of ['admin', 'tp.kinhdoanh']) expect((await lib(who, { kind: 'media' })).status).toBe(404);
+  });
+
   it('nhật ký hệ thống không chứa nội dung tin nhắn', async () => {
     const logs = await prisma.auditLog.findMany({ where: { entityType: 'chat_room' } });
     expect(logs.length).toBeGreaterThan(0);

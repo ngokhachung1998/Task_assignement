@@ -11,7 +11,7 @@ import { PushService } from '../notifications/push.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaskAccessService } from '../tasks/task-access.service';
 import { openBytes, openJson, sealBytes, sealJson } from './chat-crypto';
-import { AddMembersDto, CreateRoomDto, MessagesQuery, SendMessageDto } from './chat.dto';
+import { AddMembersDto, CreateRoomDto, LibraryQuery, MessagesQuery, SendMessageDto } from './chat.dto';
 
 const userBrief = { id: true, fullName: true, department: { select: { name: true } }, position: { select: { name: true } } } satisfies Prisma.UserSelect;
 const RECALL_HOURS = 24;
@@ -25,6 +25,28 @@ export interface ChatPayload { t: string; f?: ChatFile[]; k?: ChatTaskRef }
 
 const msgSelect = { id: true, senderId: true, body: true, legacy: true, systemText: true, recalledAt: true, createdAt: true } satisfies Prisma.ChatMessageSelect;
 type MsgRow = Prisma.ChatMessageGetPayload<{ select: typeof msgSelect }>;
+
+/** Ảnh xem trực tiếp được (giống giao diện); loại khác xếp vào mục "File" */
+const MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const LINK_RE = /\b(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
+/** Các link trong một đoạn chữ (bỏ dấu câu dính ở cuối), không trùng */
+export function extractLinks(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(LINK_RE)) {
+    let url = m[0].replace(/[.,;:!?'"»”’]+$/, '');
+    // Bỏ ngoặc đóng thừa khi link nằm trong ngoặc: (https://a.com)
+    while (/[)\]}]$/.test(url)) {
+      const close = url.slice(-1);
+      const open = close === ')' ? '(' : close === ']' ? '[' : '{';
+      if (url.split(open).length >= url.split(close).length) break;
+      url = url.slice(0, -1);
+    }
+    if (url.length > 8) out.add(url);
+  }
+  return [...out];
+}
+
+export interface LibraryItem { messageId: string; senderId: string | null; createdAt: Date; file?: ChatFile; url?: string; text?: string }
 
 /** Trả tin nhắn cho thành viên: giải mã nội dung, bỏ nội dung nếu đã thu hồi */
 function present(r: MsgRow) {
@@ -203,6 +225,62 @@ export class ChatService implements OnModuleInit {
       select: msgSelect,
     });
     return rows.reverse().map(present);
+  }
+
+  /**
+   * Kho lưu trữ của cuộc trò chuyện (giống Zalo): ảnh, tệp hoặc link, mới nhất trước.
+   * Nội dung được mã hóa nên phải giải mã từng tin để lọc; mỗi lần quét tối đa một lượng tin nhất định
+   * rồi trả "next" để giao diện tải tiếp.
+   */
+  async library(u: AuthUser, roomId: string, q: LibraryQuery) {
+    const m = await this.member(u, roomId);
+    const needle = q.q?.trim().toLowerCase() || '';
+    const items: LibraryItem[] = [];
+    const BATCH = 200;
+    const MAX_SCAN = 3000;
+    let cursor = q.before ? new Date(q.before) : undefined;
+    let scanned = 0;
+    let done = false;
+    while (items.length < q.limit && scanned < MAX_SCAN) {
+      const rows = await this.prisma.chatMessage.findMany({
+        where: {
+          roomId,
+          recalledAt: null,
+          legacy: false,
+          body: { not: null },
+          createdAt: { gte: m.joinedAt, ...(cursor ? { lt: cursor } : {}) },
+          ...(q.senderId ? { senderId: q.senderId } : {}),
+          ...(q.kind !== 'link' ? { attachments: { some: {} } } : {}),
+        },
+        orderBy: { createdAt: 'desc' },
+        take: BATCH,
+        select: { id: true, senderId: true, body: true, createdAt: true },
+      });
+      scanned += rows.length;
+      let used = 0;
+      for (const r of rows) {
+        used++;
+        cursor = r.createdAt;
+        const p = openJson<ChatPayload>(r.body);
+        if (!p) continue;
+        const base = { messageId: r.id, senderId: r.senderId, createdAt: r.createdAt };
+        if (q.kind === 'link') {
+          const text = p.t ?? '';
+          for (const url of extractLinks(text))
+            if (!needle || url.toLowerCase().includes(needle) || text.toLowerCase().includes(needle)) items.push({ ...base, url, text: text.slice(0, 300) });
+        } else {
+          for (const f of p.f ?? [])
+            if (MEDIA_TYPES.includes(f.type) === (q.kind === 'media') && (!needle || f.name.toLowerCase().includes(needle))) items.push({ ...base, file: f });
+        }
+        if (items.length >= q.limit) break;
+      }
+      // Hết tin nhắn để quét
+      if (rows.length < BATCH && used === rows.length) {
+        done = true;
+        break;
+      }
+    }
+    return { items, next: done ? null : cursor?.toISOString() ?? null };
   }
 
   async send(u: AuthUser, roomId: string, dto: SendMessageDto) {
