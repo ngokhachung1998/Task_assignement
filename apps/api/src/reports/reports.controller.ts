@@ -48,7 +48,7 @@ export class ReportsController {
     return this.svc.workload(u);
   }
 
-  /** Thống kê kinh doanh: hàng hóa đã làm, đang làm, sẽ làm */
+  /** Thống kê kinh doanh: hàng hóa đã làm, đang làm, chưa làm */
   @RequirePermission(P.BUSINESS_VIEW)
   @Get('business')
   business(@Query() q: BusinessQuery) {

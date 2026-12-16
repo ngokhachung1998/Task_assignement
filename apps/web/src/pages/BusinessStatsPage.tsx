@@ -12,14 +12,14 @@ const PERIODS = { day: 'Hôm nay', week: 'Tuần này', month: 'Tháng này', qu
 
 interface Row {
   key: string; name: string; model: string | null; unit: string; custom: boolean;
-  done: number; doing: number; doingDone: number; todo: number; total: number; tasks: number;
+  done: number; doing: number; todo: number; total: number; tasks: number;
 }
 interface MainRow extends Row { accessories: Row[] }
 interface BusinessData {
   rangeLabel: string;
   taskTypes: { id: string; name: string }[];
   customers: { id: string; code: string; name: string }[];
-  summary: { done: number; doing: number; doingDone: number; todo: number; tasks: { done: number; doing: number; todo: number } };
+  summary: { done: number; doing: number; todo: number; tasks: { done: number; doing: number; todo: number } };
   rows: MainRow[];
 }
 
@@ -49,7 +49,7 @@ export function moveKey(keys: string[], from: string, to: string): string[] {
   return out;
 }
 
-/** Thống kê kinh doanh: hàng hóa của công việc sản xuất/kinh doanh theo đã làm, đang làm, sẽ làm. Phụ kiện thu gọn dưới hàng chính. */
+/** Thống kê kinh doanh: hàng hóa của công việc sản xuất/kinh doanh theo đã làm, đang làm, chưa làm. Phụ kiện thu gọn dưới hàng chính. */
 export function BusinessStatsPage() {
   const { can, me } = useAuth();
   const allowed = can(PERM.BUSINESS_VIEW);
@@ -164,7 +164,7 @@ export function BusinessStatsPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4">
               <div>
                 <h2 className="font-semibold text-ink">Theo hàng hóa</h2>
-                <p className="text-sm text-muted">Đã làm tính trong {d.rangeLabel}. Phụ kiện được thu gọn, bấm vào hàng chính để xem. Kéo nút ở đầu dòng để sắp xếp.</p>
+                <p className="text-sm text-muted">Việc hoàn thành tính trong {d.rangeLabel}. Phụ kiện được thu gọn, bấm vào hàng chính để xem. Kéo nút ở đầu dòng để sắp xếp.</p>
               </div>
               <div className="flex items-center gap-1">
               {custom && <button type="button" className="btn-ghost text-sm" onClick={() => saveOrder({})}>Về thứ tự mặc định</button>}
@@ -181,7 +181,7 @@ export function BusinessStatsPage() {
                   <th className="th">Hàng hóa</th>
                   <th className="th text-right">Đã làm</th>
                   <th className="th text-right">Đang làm</th>
-                  <th className="th text-right">Sẽ làm</th>
+                  <th className="th text-right">Chưa làm</th>
                   <th className="th text-right">Tổng</th>
                   <th className="th hidden w-1/4 md:table-cell">Tỷ lệ</th>
                 </tr>
@@ -233,9 +233,9 @@ export function BusinessStatsPage() {
               </tbody>
             </table>
             <div className="flex flex-wrap gap-4 px-4 py-3 text-xs text-muted">
-              <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-jade" />Đã làm: công việc đã hoàn thành trong kỳ</span>
-              <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-sky" />Đang làm: đang thực hiện, chờ duyệt, phải làm lại</span>
-              <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-amber/70" />Sẽ làm: chưa bắt đầu hoặc tạm dừng</span>
+              <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-jade" />Đã làm: việc hoàn thành trong kỳ và phần đã tích tiến độ</span>
+              <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-sky" />Đang làm: đã nhận việc nhưng chưa tích tiến độ</span>
+              <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-sm bg-amber/70" />Chưa làm: chưa nhận việc</span>
             </div>
           </div>
       )}
@@ -263,7 +263,6 @@ function Nums({ r }: { r: Row }) {
       <td className="td text-right text-jade">{r.done ? n(r.done) : <span className="text-muted">0</span>}</td>
       <td className="td text-right text-sky">
         {r.doing ? n(r.doing) : <span className="text-muted">0</span>}
-        {r.doingDone > 0 && <div className="text-[11px] text-muted">đã xong {n(r.doingDone)}</div>}
       </td>
       <td className="td text-right text-amber">{r.todo ? n(r.todo) : <span className="text-muted">0</span>}</td>
       <td className="td text-right font-medium text-ink">{n(r.total)}</td>
@@ -273,7 +272,7 @@ function Nums({ r }: { r: Row }) {
 
 function Bar({ r, max }: { r: Row; max: number }) {
   return (
-    <div className="flex h-2.5 overflow-hidden rounded-full bg-ink-50" role="img" aria-label={`${r.done} đã làm, ${r.doing} đang làm, ${r.todo} sẽ làm`}>
+    <div className="flex h-2.5 overflow-hidden rounded-full bg-ink-50" role="img" aria-label={`${r.done} đã làm, ${r.doing} đang làm, ${r.todo} chưa làm`}>
       <div className="bg-jade" style={{ width: `${(r.done / max) * 100}%` }} />
       <div className="bg-sky" style={{ width: `${(r.doing / max) * 100}%` }} />
       <div className="bg-amber/70" style={{ width: `${(r.todo / max) * 100}%` }} />

@@ -144,7 +144,7 @@ export class ReportsService {
   }
 
   /**
-   * Thống kê kinh doanh: số hàng hóa đã làm (công việc hoàn thành trong kỳ), đang làm và sẽ làm (hiện tại) của công việc sản xuất/kinh doanh.
+   * Thống kê kinh doanh: số hàng hóa đã làm (việc hoàn thành trong kỳ + phần đã tích tiến độ), đang làm (đã nhận, chưa tích) và chưa làm (chưa nhận) của công việc sản xuất/kinh doanh.
    * Người có quyền xem thống kê kinh doanh thấy toàn bộ công ty.
    */
   async business(f: { period?: ReportFilter['period']; from?: string; to?: string; taskTypeId?: string; customerId?: string }) {
@@ -159,7 +159,7 @@ export class ReportsService {
     if (f.taskTypeId) and.push({ taskTypeId: f.taskTypeId });
     if (f.customerId) and.push({ customerId: f.customerId });
     const [tasks, taskTypes, customers] = await Promise.all([
-      this.prisma.task.findMany({ where: { AND: and }, select: { status: true, items: true }, take: 50000 }),
+      this.prisma.task.findMany({ where: { AND: and }, select: { status: true, statusBeforeHold: true, items: true }, take: 50000 }),
       this.prisma.taskType.findMany({ where: { id: { in: typeIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } }),
       this.prisma.customer.findMany({ where: { tasks: { some: hasItems } }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } }),
     ]);

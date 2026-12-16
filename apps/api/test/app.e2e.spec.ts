@@ -1176,18 +1176,24 @@ describe('Khách hàng tối giản và danh mục hàng hóa theo loại công 
     expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: day, custom: true, name: 'Dây', quantity: 1, parentProductId: loa }] }))).status).toBe(400);
     expect((await as('tp.kinhdoanh').post('/tasks', baseTask({ items: [{ productId: tu.body.id, custom: true, name: 'Giả', quantity: 1 }] }))).status).toBe(400);
   });
-  it('thống kê kinh doanh: chỉ người có quyền xem, cộng hàng chính theo đã làm/đang làm/sẽ làm, phụ kiện nằm dưới hàng chính', async () => {
+  it('thống kê kinh doanh: chỉ người có quyền xem, cộng hàng chính theo đã làm/đang làm/chưa làm, phụ kiện nằm dưới hàng chính', async () => {
     expect((await as('tp.kinhdoanh').get('/reports/business')).status).toBe(403);
     expect((await as('nv.nam').get('/reports/business')).status).toBe(403);
     const r = await as('admin').get('/reports/business');
     expect(r.status).toBe(200);
     const cum = r.body.rows.find((x: any) => x.name === 'Cụm thu');
-    // "Lắp đặt cụm thu" (4, đã xong 2) và "Lắp loa" (1) đều đang thực hiện
-    expect(cum).toEqual(expect.objectContaining({ doing: 5, doingDone: 2, done: 0, todo: 0, tasks: 2 }));
-    expect(cum.accessories.map((a: any) => [a.name, a.doing]).sort()).toEqual([['Anten 4G', 4], ['Jack nối', 2]]);
+    // "Lắp đặt cụm thu" (4, đã tích 2) và "Lắp loa" (1) đều đã tiếp nhận: phần đã tích tính vào Đã làm
+    expect(cum).toEqual(expect.objectContaining({ done: 2, doing: 3, todo: 0, tasks: 2 }));
+    expect(cum.accessories.map((a: any) => [a.name, a.done, a.doing]).sort()).toEqual([['Anten 4G', 4, 0], ['Jack nối', 0, 2]]);
     const loa = r.body.rows.find((x: any) => x.name === 'Loa');
     expect(loa.custom).toBe(true);
+    expect(loa).toEqual(expect.objectContaining({ done: 1, doing: 2 }));
     expect(loa.accessories.map((a: any) => [a.name, a.unit, a.doing])).toEqual([['Dây loa', 'Mét', 50]]);
+    // Việc chưa tiếp nhận tính vào Chưa làm
+    const todo = await as('tp.kinhdoanh').post('/tasks', baseTask({ title: 'Đơn chưa nhận', items: [{ productId: (await as('admin').get('/products?all=1')).body.find((p: any) => p.name === 'Cụm thu').id, quantity: 7 }] }));
+    expect(todo.status).toBe(201);
+    const r2 = await as('admin').get('/reports/business');
+    expect(r2.body.rows.find((x: any) => x.name === 'Cụm thu')).toEqual(expect.objectContaining({ done: 2, doing: 3, todo: 7 }));
     // Thẻ tổng chỉ tính hàng chính
     expect(r.body.summary.doing).toBe(r.body.rows.reduce((s: number, x: any) => s + x.doing, 0));
     expect(r.body.taskTypes.map((t: any) => t.id)).toEqual(expect.arrayContaining([ids.THUONG_XUYEN, ids.CAN_BAO_CAO]));
