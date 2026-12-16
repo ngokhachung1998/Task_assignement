@@ -123,9 +123,11 @@ export function ImageThumb({ roomId, f, onOpen }: { roomId: string; f: FileMeta;
 function ImageAttachment({ roomId, f, onOpen }: { roomId: string; f: FileMeta; onOpen: (url: string) => void }) {
   const { url, err } = useBlobUrl(roomId, f);
   const ratio = f.w && f.h ? `${f.w} / ${f.h}` : '4 / 3';
+  // Ảnh dọc rất cao: thu hẹp bề ngang để chiều cao không quá 320px (giữ đúng tỉ lệ, không cắt ảnh)
+  const width = f.w && f.h ? `min(260px, 60vw, ${Math.max(80, Math.round((320 * f.w) / f.h))}px)` : 'min(260px, 60vw)';
   if (err) return <FileAttachment roomId={roomId} f={f} mine={false} />;
   return (
-    <button type="button" className="block overflow-hidden rounded-xl bg-ink-50 cursor-zoom-in" style={{ aspectRatio: ratio, width: 'min(260px, 60vw)' }} onClick={() => url && onOpen(url)} aria-label={`Xem ảnh ${f.name}`}>
+    <button type="button" className="block max-w-full overflow-hidden rounded-xl bg-ink-50 cursor-zoom-in" style={{ aspectRatio: ratio, width }} onClick={() => url && onOpen(url)} aria-label={`Xem ảnh ${f.name}`}>
       {url ? <img src={url} alt={f.name} className="size-full object-cover" /> : <span className="grid size-full place-items-center text-muted"><Loader2 className="size-5 animate-spin" /></span>}
     </button>
   );
@@ -215,8 +217,9 @@ export function Lightbox({ url, f, roomId, onClose }: { url: string; f: FileMeta
         <button className="btn-ghost min-h-10 px-3 text-white hover:bg-white/10" onClick={() => saveFile(roomId, f)}><Download className="size-4" /> Tải xuống</button>
         <button className="btn-ghost min-h-10 px-2.5 text-white hover:bg-white/10" onClick={onClose} aria-label="Đóng"><X className="size-5" /></button>
       </div>
-      <div className="grid min-h-0 flex-1 place-items-center p-4">
-        <img src={url} alt={f.name} className="max-h-full max-w-full rounded-md object-contain" onClick={(e) => e.stopPropagation()} />
+      <div className="flex min-h-0 flex-1 items-center justify-center p-4">
+        {/* Luôn co ảnh vừa màn hình (trừ thanh tiêu đề phía trên), không cắt, giữ tỉ lệ */}
+        <img src={url} alt={f.name} className="max-w-full rounded-md object-contain" style={{ maxHeight: 'calc(100dvh - 6rem)' }} onClick={(e) => e.stopPropagation()} />
       </div>
     </div>
   );
