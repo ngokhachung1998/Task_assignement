@@ -37,3 +37,13 @@ export class MessagesQuery {
   @IsOptional() @IsDateString() before?: string;
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 50;
 }
+
+/** Kho lưu trữ của cuộc trò chuyện: ảnh, tệp hoặc link đã gửi */
+export class LibraryQuery {
+  @IsIn(['media', 'file', 'link']) kind: 'media' | 'file' | 'link';
+  /** Tìm theo tên tệp, hoặc theo địa chỉ/nội dung tin nhắn có link */
+  @IsOptional() @IsString() @MaxLength(100) q?: string;
+  @IsOptional() @IsUUID() senderId?: string;
+  @IsOptional() @IsDateString() before?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(100) limit = 60;
+}
