@@ -77,7 +77,7 @@ export function TaskDetailPage() {
         </div>
       </div>
       <aside className="space-y-5 xl:sticky xl:top-20 xl:self-start">
-        {t.orderStage && <InvoiceCard t={t} />}
+        {(t.orderStage || (t.customer && !t.parentTaskId)) && <InvoiceCard t={t} />}
         <ActionsCard t={t} goTab={setTab} />
         <PeopleCard t={t} />
       </aside>
@@ -886,7 +886,9 @@ function InvoiceCard({ t }: { t: any }) {
         <div className="text-lead">{t.customer?.name}</div>
         <div className="text-xs text-muted">{[t.customer?.representative && `Đại diện: ${t.customer.representative}`, t.customer?.taxCode && `MST ${t.customer.taxCode}`].filter(Boolean).join(' · ')}</div>
       </div>
-      {rank < 0 ? (
+      {!t.orderStage ? (
+        <p className="rounded-md bg-ink-50 px-3 py-2 text-sm text-muted">Việc này chưa cần xuất hóa đơn. Khi cần, bấm Đề nghị xuất hóa đơn để chuyển phòng kế toán.</p>
+      ) : rank < 0 ? (
         <p className="rounded-md bg-ink-50 px-3 py-2 text-sm text-muted">Việc đang làm. Duyệt hoàn thành xong sẽ tự chuyển sang kế toán làm hóa đơn.</p>
       ) : (
         <ol className="relative space-y-3 border-l border-line pl-4">
@@ -982,7 +984,7 @@ function InvoiceCard({ t }: { t: any }) {
           <button className="btn-success" onClick={() => setDlg('invoice')}><FileText className="size-4" /> Đã ký, xác nhận xuất hóa đơn</button>
         )}
         {can.invoice && !t.hasDraftInvoice && <button className="btn-ghost" onClick={() => { setErr(null); setDlg('none'); }}>Không cần hóa đơn</button>}
-        {can.handoverProduction && <button className="btn-secondary" onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị làm hóa đơn sớm</button>}
+        {can.handoverProduction && <button className={t.orderStage ? 'btn-secondary' : 'btn-primary'} onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị xuất hóa đơn</button>}
         {can.reportWrongInvoice && <button className="btn-secondary text-seal" onClick={() => setDlg('wrong')}><AlertTriangle className="size-4" /> Báo hóa đơn sai</button>}
         {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác</button>}
         {step === 'NO_DRAFT' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán tải hóa đơn nháp.</p>}
@@ -993,12 +995,12 @@ function InvoiceCard({ t }: { t: any }) {
       <Modal
         open={dlg === 'handover'}
         onClose={() => setDlg(null)}
-        title="Đề nghị làm hóa đơn sớm"
+        title="Đề nghị xuất hóa đơn"
         footer={<><button className="btn-secondary" onClick={() => setDlg(null)}>Hủy</button><button className="btn-primary" disabled={!!busy} onClick={() => run('handover', {}, 'Đã báo kế toán')}>{busy && <Loader2 className="size-4 animate-spin" />} Gửi đề nghị</button></>}
       >
         <ErrorBox error={err} />
-        <p className="text-sm">Việc {t.code} của <b className="font-medium">{t.customer?.name}</b> chưa xong nhưng cần hóa đơn trước. Kế toán được báo và thấy việc trong mục <b className="font-medium">Hóa đơn</b>; công việc vẫn tiếp tục như bình thường.</p>
-        <p className="mt-2 text-sm text-muted">Việc được duyệt hoàn thành sẽ tự sang kế toán, không cần bấm nút này.</p>
+        <p className="text-sm">Đề nghị phòng kế toán xuất hóa đơn cho việc {t.code} của <b className="font-medium">{t.customer?.name}</b>. Kế toán được báo và thấy việc trong mục <b className="font-medium">Hóa đơn</b>; công việc vẫn tiếp tục như bình thường.</p>
+        {t.orderStage && <p className="mt-2 text-sm text-muted">Việc được duyệt hoàn thành sẽ tự sang kế toán, không cần bấm nút này.</p>}
       </Modal>
       <Modal
         open={dlg === 'none'}

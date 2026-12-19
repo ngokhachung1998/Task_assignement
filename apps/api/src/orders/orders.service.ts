@@ -101,8 +101,9 @@ export class OrdersService {
 
   /** Chuyển đơn sang kế toán trong transaction có sẵn (dùng chung cho thao tác tay và tự động khi được duyệt) */
   async handoverInTx(tx: Tx, taskId: string, actorId: string | null, meta: RequestMeta | undefined, auto: boolean) {
+    // Việc không cần hóa đơn (orderStage rỗng) cũng chuyển được khi có người đề nghị xuất hóa đơn
     const r = await tx.task.updateMany({
-      where: { id: taskId, orderStage: 'PRODUCTION' },
+      where: { id: taskId, customerId: { not: null }, parentTaskId: null, OR: [{ orderStage: 'PRODUCTION' }, { orderStage: null }] },
       data: { orderStage: 'AWAITING_INVOICE', productionDoneAt: new Date(), productionDoneBy: actorId, rowVersion: { increment: 1 } },
     });
     if (!r.count) return false;

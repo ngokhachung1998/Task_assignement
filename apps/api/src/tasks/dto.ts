@@ -52,6 +52,8 @@ export class CreateTaskDto {
   @IsOptional() @ValidateNested() @Type(() => RecurrenceDto) recurrence?: RecurrenceDto;
   /** Đơn hàng của khách hàng nào (bỏ trống nếu không phải đơn hàng) */
   @IsOptional() @IsUUID() customerId?: string;
+  /** Có khách hàng nhưng không cần xuất hóa đơn: false thì việc không chuyển phòng kế toán (mặc định true) */
+  @IsOptional() @IsBoolean() needsInvoice?: boolean;
   /** Hàng hóa (hàng chính, phụ kiện) và số lượng */
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TaskItemDto) items?: TaskItemDto[];
 }
@@ -74,6 +76,7 @@ export class UpdateTaskDto {
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) reminderDays?: number[];
   /** null: bỏ gắn khách hàng */
   @IsOptional() @ValidateIf((o) => o.customerId !== null) @IsUUID() customerId?: string | null;
+  @IsOptional() @IsBoolean() needsInvoice?: boolean;
   @IsOptional() @IsArray() @ArrayMaxSize(200) @ValidateNested({ each: true }) @Type(() => TaskItemDto) items?: TaskItemDto[];
 }
 
