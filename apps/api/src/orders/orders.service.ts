@@ -21,8 +21,9 @@ export const ORDER_STAGE_LABEL: Record<OrderStage, string> = {
 };
 
 /** Giai đoạn ban đầu khi gắn khách hàng cho một công việc (việc cũ đã hoàn thành thì coi như đã sản xuất xong) */
-export function initialStage(status: TaskStatus): OrderStage {
-  return status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
+/** Gắn khách hàng: việc chờ người bấm Đề nghị xuất hóa đơn mới sang kế toán (kể cả việc đã xong) */
+export function initialStage(_status: TaskStatus): OrderStage {
+  return 'PRODUCTION';
 }
 
 const ORDER_PREFIXES = [['don', 'dat', 'hang'], ['don', 'hang'], ['dat', 'hang'], ['dh']];
@@ -101,8 +102,9 @@ export class OrdersService {
 
   /** Chuyển đơn sang kế toán trong transaction có sẵn (dùng chung cho thao tác tay và tự động khi được duyệt) */
   async handoverInTx(tx: Tx, taskId: string, actorId: string | null, meta: RequestMeta | undefined, auto: boolean) {
+    // Việc không cần hóa đơn (orderStage rỗng) cũng chuyển được khi có người đề nghị xuất hóa đơn
     const r = await tx.task.updateMany({
-      where: { id: taskId, orderStage: 'PRODUCTION' },
+      where: { id: taskId, customerId: { not: null }, parentTaskId: null, OR: [{ orderStage: 'PRODUCTION' }, { orderStage: null }] },
       data: { orderStage: 'AWAITING_INVOICE', productionDoneAt: new Date(), productionDoneBy: actorId, rowVersion: { increment: 1 } },
     });
     if (!r.count) return false;

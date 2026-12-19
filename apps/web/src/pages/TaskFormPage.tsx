@@ -214,6 +214,8 @@ export function TaskFormPage() {
   const customersQ = useCustomers();
   const customers = customersQ.data ?? [];
   const [customerId, setCustomerId] = useState('');
+  /** Có khách hàng nhưng không phải việc nào cũng cần xuất hóa đơn */
+  const [needsInvoice, setNeedsInvoice] = useState(true);
   const [autoTitle, setAutoTitle] = useState('');
   const [rememberDefaults, setRememberDefaults] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
@@ -263,6 +265,7 @@ export function TaskFormPage() {
     setWatchers(t.watchers.map((w: any) => w.userId));
     setReminders((t.reminderOffsets ?? []).map((m: number) => m / 1440));
     setCustomerId(t.customerId ?? '');
+    setNeedsInvoice(!t.customerId || !!t.orderStage);
     setItems(Object.fromEntries((t.items ?? []).filter((i: TaskItem) => !i.custom).map((i: TaskItem) => [i.productId, i.quantity])));
     setCustomItems((t.items ?? []).filter((i: TaskItem) => i.custom).map((i: TaskItem) => ({ id: i.productId, name: i.name, unit: i.unit, quantity: i.quantity, parentId: i.parentProductId })));
   }, [existing.data]);
@@ -322,7 +325,8 @@ export function TaskFormPage() {
       title: f.title, priorityId: f.priorityId, description: f.description || undefined, internalNote: f.internalNote || undefined,
       startDate: f.startDate ? new Date(f.startDate).toISOString() : undefined, dueAt: new Date(f.dueAt).toISOString(),
       items: isProduction && products.data ? selectedItems(products.data, items, customItems) : editing && existing.data?.items?.length && !isProduction ? [] : undefined,
-      customFields: f.customFields, customerId: isProduction && customerId ? customerId : editing && existing.data?.customerId ? null : undefined, supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
+      customFields: f.customFields, customerId: isProduction && customerId ? customerId : editing && existing.data?.customerId ? null : undefined,
+      needsInvoice: isProduction && customerId && !existing.data?.parentTaskId ? needsInvoice : undefined, supervisorIds: supervisors, watcherIds: watchers, reminderDays: reminders.length ? reminders : undefined,
     };
     setBusy(true);
     try {
@@ -391,7 +395,7 @@ export function TaskFormPage() {
           </select>
         </Field>
         {isProduction && !existing.data?.parentTaskId && (
-          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? 'Sản xuất xong, bấm Chuyển kế toán ở trang đơn để xuất hóa đơn' : 'Bỏ trống nếu không phải đơn hàng'}>
+          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? (needsInvoice ? 'Khi cần hóa đơn, bấm Đề nghị xuất hóa đơn trong việc để chuyển phòng kế toán' : 'Việc gắn khách hàng để theo dõi, kế toán không thấy việc này') : 'Bỏ trống nếu không phải đơn hàng'}>
             <div className="flex gap-2">
               <select className="input" value={customerId} onChange={(e) => applyCustomer(e.target.value)} aria-label="Khách hàng">
                 <option value="">— Không phải đơn hàng —</option>
@@ -400,6 +404,13 @@ export function TaskFormPage() {
               </select>
               <button type="button" className="btn-secondary shrink-0" onClick={() => setNewCustomer(true)}><Plus className="size-4" /> Khách hàng mới</button>
             </div>
+            {customerId && (
+              <label className="mt-2 flex items-center gap-2 text-sm">
+                <input type="checkbox" className="size-4 accent-ink" checked={needsInvoice} onChange={(e) => setNeedsInvoice(e.target.checked)}
+                  disabled={editing && !!existing.data?.orderStage && existing.data.orderStage !== 'PRODUCTION'} />
+                Cần xuất hóa đơn (chuyển phòng kế toán)
+              </label>
+            )}
           </Field>
         )}
         <Field label="Tên công việc" required className="sm:col-span-2">

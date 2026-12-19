@@ -202,8 +202,7 @@ export class WorkflowService {
       await this.notifications.notify([res.nextApprover!], { type: 'TASK_SUBMITTED', title: `${t.code} đã qua bước duyệt, chờ bạn phê duyệt bước tiếp theo`, taskId, actorId: user.id });
     } else {
       await this.refreshParentProgress(t.parentTaskId);
-      // Đơn hàng: duyệt hoàn thành nghĩa là sản xuất xong, tự chuyển phòng kế toán
-      if (t.orderStage === 'PRODUCTION') await this.orders.autoHandoverOnComplete(taskId);
+      // Đơn hàng: duyệt hoàn thành không tự chuyển kế toán; chỉ chuyển khi có người bấm Đề nghị xuất hóa đơn
       const rec = await this.tasks.recipients(taskId, ['OWNER', 'COLLABORATOR', 'SUPERVISOR'], true);
       await this.notifications.notify(rec, { type: 'TASK_APPROVED', title: `${t.code} đã được phê duyệt hoàn thành`, body: dto.comment, taskId, actorId: user.id });
     }

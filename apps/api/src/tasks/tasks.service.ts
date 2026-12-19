@@ -324,7 +324,8 @@ export class TasksService {
           parentTaskId: o.parentTaskId ?? null,
           // Đơn hàng: chỉ công việc gốc mang khách hàng và giai đoạn (công việc con theo công việc cha)
           customerId: !o.parentTaskId && dto.customerId ? dto.customerId : null,
-          orderStage: !o.parentTaskId && dto.customerId ? 'PRODUCTION' : null,
+          // Không cần xuất hóa đơn: giữ khách hàng để lọc, thống kê nhưng không vào luồng kế toán
+          orderStage: !o.parentTaskId && dto.customerId && dto.needsInvoice !== false ? 'PRODUCTION' : null,
           customFields: o.customFields as Prisma.InputJsonValue,
           items: (o.items ?? []) as Prisma.InputJsonValue,
           approvalSteps: steps as unknown as Prisma.InputJsonValue,
@@ -634,11 +635,23 @@ export class TasksService {
         const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
         if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
         data.customerId = dto.customerId;
-        if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
+        if (!before.orderStage) data.orderStage = 'PRODUCTION';
       } else {
         Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, invoiceDocumentId: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null });
       }
       changes.customerId = { from: before.customerId, to: dto.customerId };
+    }
+    if (dto.needsInvoice !== undefined && !before.parentTaskId && (data.customerId !== undefined ? data.customerId : before.customerId)) {
+      const stage = data.orderStage !== undefined ? (data.orderStage as OrderStage | null) : before.orderStage;
+      if (!dto.needsInvoice && stage) {
+        if (before.orderStage && before.orderStage !== 'PRODUCTION')
+          throw badRequest('Việc đã chuyển phòng kế toán. Nhờ kế toán bấm "Không cần hóa đơn" trên việc này', 'ALREADY_HANDED_OVER');
+        data.orderStage = null;
+        changes.needsInvoice = { from: true, to: false };
+      } else if (dto.needsInvoice && !stage) {
+        data.orderStage = 'PRODUCTION';
+        changes.needsInvoice = { from: false, to: true };
+      }
     }
 
     const ownerId = before.participants.find((p) => p.role === 'OWNER')!.userId;

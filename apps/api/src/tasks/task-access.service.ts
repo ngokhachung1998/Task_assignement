@@ -38,7 +38,7 @@ export interface TaskCan {
   uploadAcceptance: boolean;
   /** Bổ sung hồ sơ dưới một tài liệu đã có (ví dụ khi được góp ý "thiếu hợp đồng") */
   supplement: boolean;
-  /** Việc có khách hàng chưa xong: đề nghị kế toán làm hóa đơn sớm */
+  /** Đề nghị xuất hóa đơn: việc có khách hàng chưa xong, hoặc việc đã đánh dấu không cần hóa đơn (kể cả đã xong) */
   handoverProduction: boolean;
   /** Kế toán tải hóa đơn nháp */
   uploadDraftInvoice: boolean;
@@ -123,7 +123,9 @@ export class TaskAccessService {
       uploadExecution: view && (((s === 'IN_PROGRESS' || s === 'TODO') && worker) || accountingWork),
       uploadAcceptance: view && ((s === 'IN_PROGRESS' && worker) || isApprover),
       supplement: view && ((open && (isAssigner || editAny || worker)) || accountingWork),
-      handoverProduction: view && task.orderStage === 'PRODUCTION' && s !== 'CANCELLED' && s !== 'COMPLETED' && (worker || controller),
+      handoverProduction:
+        view && !task.parentTaskId && !!task.customerId && s !== 'CANCELLED' && (worker || controller) &&
+        (task.orderStage === 'PRODUCTION' || !task.orderStage),
       uploadDraftInvoice: view && !!task.orderStage && task.orderStage !== 'INVOICED' && s !== 'CANCELLED' && (isAccountant || editAny),
       approveDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftApprovedAt && !task.draftRejectedAt && draftReviewer,
       rejectDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftRejectedAt && draftReviewer,

@@ -122,7 +122,7 @@ export function InvoicesPage() {
 
   return (
     <>
-      <PageHeader title="Hóa đơn" subtitle="Việc có khách hàng đã xong hoặc cần làm hóa đơn sớm. Gồm mọi loại việc: đơn hàng, dịch vụ, bảo hành, hồ sơ…" />
+      <PageHeader title="Hóa đơn" subtitle="Việc có khách hàng đã xong hoặc được đề nghị xuất hóa đơn. Gồm mọi loại việc: đơn hàng, dịch vụ, bảo hành, hồ sơ…" />
       <nav className="-mb-px mb-4 flex gap-1 overflow-x-auto border-b border-line" aria-label="Bước hóa đơn">
         {TABS.map((x) => (
           <button key={x.k || 'all'} type="button" aria-current={tab.k === x.k ? 'page' : undefined} onClick={() => set('tab', x.k || undefined)}

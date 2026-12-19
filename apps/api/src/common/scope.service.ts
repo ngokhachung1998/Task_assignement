@@ -112,8 +112,8 @@ export class ScopeService {
     ];
     if (s.deptIds.length) or.push({ departmentId: { in: s.deptIds } });
     if (s.userIds.length) or.push({ participants: { some: { userId: { in: s.userIds }, role: { in: ['OWNER', 'COLLABORATOR'] } } } });
-    // Kế toán xem được mọi việc có khách hàng (để làm hóa đơn nháp, kể cả khi việc chưa xong)
-    if (await this.isAccountant(user)) or.push({ customerId: { not: null } });
+    // Kế toán xem được mọi việc có khách hàng cần xuất hóa đơn (để làm hóa đơn nháp, kể cả khi việc chưa xong)
+    if (await this.isAccountant(user)) or.push({ customerId: { not: null }, orderStage: { not: null } });
     return { deletedAt: null, OR: or };
   }
 
