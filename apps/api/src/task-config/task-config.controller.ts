@@ -36,6 +36,8 @@ class TaskTypeDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => FieldDto) fields: FieldDto[];
   @IsArray() @ValidateNested({ each: true }) @Type(() => RequiredDocDto) requiredDocuments: RequiredDocDto[];
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsInt({ each: true }) reminderDays?: number[];
+  /** Được chọn khách hàng khi giao việc và chuyển phòng kế toán xuất hóa đơn (lưu trong cấu hình đơn hàng) */
+  @IsOptional() @IsBoolean() sendToAccounting?: boolean;
 }
 class PriorityDto {
   @IsString() @Matches(/^[A-Z0-9_]+$/) code: string;
@@ -77,8 +79,9 @@ export class TaskConfigController {
     });
     const reminders = await this.prisma.reminderSetting.findMany({ where: { scope: 'TASK_TYPE' } });
     const rm = new Map(reminders.map((r) => [r.scopeId, r.offsetsMinutes.map((m) => m / 1440)]));
-    const production = await this.settings.productionTypeIds();
-    return types.map((t) => ({ ...t, reminderDays: rm.get(t.id) ?? null, isProduction: production.has(t.id) }));
+    const [production, auto] = await Promise.all([this.settings.productionTypeIds(), this.settings.autoProductionTypeIds()]);
+    // isProductionAuto: loại tự nhận (tên chứa "Sản xuất", có hàng hóa hoặc mẫu đơn khách hàng) nên không tắt được ở đây
+    return types.map((t) => ({ ...t, reminderDays: rm.get(t.id) ?? null, isProduction: production.has(t.id), isProductionAuto: auto.has(t.id) }));
   }
 
   private async saveTypeChildren(tx: Prisma.TransactionClient, id: string, dto: TaskTypeDto) {
@@ -99,11 +102,12 @@ export class TaskConfigController {
   @Post('task-types')
   async createType(@Body() dto: TaskTypeDto, @CurrentUser() u: AuthUser, @ReqMeta() meta: RequestMeta) {
     const t = await this.prisma.$transaction(async (tx) => {
-      const { fields, requiredDocuments, reminderDays, ...rest } = dto;
+      const { fields, requiredDocuments, reminderDays, sendToAccounting, ...rest } = dto;
       const t = await tx.taskType.create({ data: rest });
       await this.saveTypeChildren(tx, t.id, dto);
       return t;
     });
+    if (dto.sendToAccounting !== undefined) await this.settings.setProductionType(t.id, dto.sendToAccounting, u.id);
     await this.audit.log({ actorId: u.id, action: 'task_type.create', entityType: 'task_type', entityId: t.id, after: dto, meta });
     return t;
   }
@@ -114,11 +118,12 @@ export class TaskConfigController {
     const before = await this.prisma.taskType.findUnique({ where: { id }, include: { fields: true, requiredDocuments: true } });
     if (!before) throw notFound('Không tìm thấy loại công việc');
     const t = await this.prisma.$transaction(async (tx) => {
-      const { fields, requiredDocuments, reminderDays, ...rest } = dto;
+      const { fields, requiredDocuments, reminderDays, sendToAccounting, ...rest } = dto;
       const t = await tx.taskType.update({ where: { id }, data: rest });
       await this.saveTypeChildren(tx, id, dto);
       return t;
     });
+    if (dto.sendToAccounting !== undefined) await this.settings.setProductionType(id, dto.sendToAccounting, u.id);
     await this.audit.log({ actorId: u.id, action: 'task_type.update', entityType: 'task_type', entityId: id, before, after: dto, meta });
     return t;
   }

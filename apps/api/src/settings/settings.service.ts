@@ -171,16 +171,30 @@ export class SettingsService {
    */
   async productionTypeIds(): Promise<Set<string>> {
     const cfg = await this.get('orders');
+    const ids = await this.autoProductionTypeIds();
+    for (const id of cfg.productionTaskTypeIds ?? []) ids.add(id);
+    return ids;
+  }
+
+  /** Loại tự nhận là sản xuất (không do tích tay trong cấu hình): có hàng chính, có trong mẫu đơn của khách hàng, hoặc tên chứa "Sản xuất" */
+  async autoProductionTypeIds(): Promise<Set<string>> {
     const [types, products, customers] = await Promise.all([
       this.prisma.taskType.findMany({ select: { id: true, name: true } }),
       this.prisma.product.findMany({ where: { parentId: null, isActive: true }, select: { taskTypeIds: true } }),
       this.prisma.customer.findMany({ where: { isActive: true, defaultTaskTypeId: { not: null } }, select: { defaultTaskTypeId: true } }),
     ]);
-    const ids = new Set<string>(cfg.productionTaskTypeIds ?? []);
+    const ids = new Set<string>();
     for (const p of products) for (const id of p.taskTypeIds) ids.add(id);
     for (const c of customers) ids.add(c.defaultTaskTypeId!);
     for (const t of types) if (normalizeName(t.name).includes('san xuat')) ids.add(t.id);
     return ids;
+  }
+
+  /** Bật/tắt một loại công việc trong danh sách được chọn khách hàng và chuyển phòng kế toán xuất hóa đơn */
+  async setProductionType(typeId: string, on: boolean, userId: string) {
+    const cur = (await this.get('orders')).productionTaskTypeIds ?? [];
+    if (cur.includes(typeId) === on) return;
+    await this.set('orders', { productionTaskTypeIds: on ? [...cur, typeId] : cur.filter((x) => x !== typeId) }, userId);
   }
 
   async smtpReady() {
