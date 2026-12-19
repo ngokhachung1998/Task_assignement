@@ -26,6 +26,7 @@ export function TaskTypesTab() {
   const [edit, setEdit] = useState<any | null>(null);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['task-types'] });
+    qc.invalidateQueries({ queryKey: ['settings'] });
   };
   if (q.isLoading) return <Spinner />;
   return (
@@ -43,6 +44,7 @@ export function TaskTypesTab() {
                 <td className="td">
                   <div className="font-medium">{t.name}</div>
                   <div className="text-xs text-muted">{t.code}{!t.isActive && ' · ngừng sử dụng'}</div>
+                  {t.isProduction && <span className="mt-1 inline-block rounded bg-sky/10 px-1.5 py-0.5 text-xs text-sky">Chuyển kế toán xuất hóa đơn</span>}
                 </td>
                 <td className="td text-sm">{t.workflow ? `${t.workflow.name} (${t.workflow.steps.length} bước)` : 'Người giao duyệt'}</td>
                 <td className="td text-sm">{t.fields.length ? t.fields.map((f: any) => f.label).join(', ') : '—'}</td>
@@ -79,6 +81,7 @@ function TaskTypeDialog({ t, workflows, onClose, onSaved }: { t: any; workflows:
     fields: (t.fields ?? []).map((x: any) => ({ fieldKey: x.fieldKey, label: x.label, fieldType: x.fieldType, isRequired: x.isRequired, options: (x.options ?? []).join(', ') })) as { fieldKey: string; label: string; fieldType: string; isRequired: boolean; options: string }[],
     requiredDocuments: (t.requiredDocuments ?? []).map((d: any) => ({ category: d.category, name: d.name, isRequired: d.isRequired })) as { category: string; name: string; isRequired: boolean }[],
     reminderDays: (t.reminderDays ?? []).join(', ') as string,
+    sendToAccounting: !!t.isProduction,
   });
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
@@ -122,6 +125,17 @@ function TaskTypeDialog({ t, workflows, onClose, onSaved }: { t: any; workflows:
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-ink" checked={f.isRecurring} onChange={(e) => setF({ ...f, isRecurring: e.target.checked })} /> Công việc định kỳ</label>
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-ink" checked={f.allowCustomApprover} onChange={(e) => setF({ ...f, allowCustomApprover: e.target.checked })} /> Cho phép chọn người phê duyệt khác</label>
             <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-ink" checked={f.isActive} onChange={(e) => setF({ ...f, isActive: e.target.checked })} /> Đang sử dụng</label>
+          </div>
+          <div className="sm:col-span-2 rounded-md border border-line p-3 text-sm">
+            <label className="flex items-center gap-2 font-medium">
+              <input type="checkbox" className="size-4 accent-ink" checked={f.sendToAccounting || !!t.isProductionAuto} disabled={!!t.isProductionAuto} onChange={(e) => setF({ ...f, sendToAccounting: e.target.checked })} />
+              Cho phép chuyển phòng kế toán xuất hóa đơn
+            </label>
+            <p className="mt-1 pl-6 text-xs text-muted">
+              {t.isProductionAuto
+                ? 'Loại này luôn được chuyển kế toán vì tên chứa "Sản xuất", đã gắn hàng hóa hoặc nằm trong mẫu đơn của khách hàng.'
+                : 'Khi giao việc được chọn khách hàng (và hàng hóa nếu có). Xong việc thì bấm Chuyển kế toán để phòng kế toán xuất hóa đơn.'}
+            </p>
           </div>
         </div>
 

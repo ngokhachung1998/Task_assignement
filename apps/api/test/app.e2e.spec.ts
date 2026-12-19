@@ -830,6 +830,24 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect(after.body.filter((t: any) => t.isProduction).map((t: any) => t.id)).toEqual([ids.THUONG_XUYEN]);
   });
 
+  it('bật/tắt chuyển kế toán xuất hóa đơn ngay trong form loại công việc', async () => {
+    const list = (await as('admin').get('/config/task-types')).body;
+    const t = list.find((x: any) => x.id !== ids.THUONG_XUYEN && !x.isProductionAuto);
+    const body = (on: boolean) => ({
+      code: t.code, name: t.name, description: t.description ?? undefined, workflowId: t.workflowId, requiresProgressReport: t.requiresProgressReport, isRecurring: t.isRecurring,
+      allowCustomApprover: t.allowCustomApprover, isActive: t.isActive, reminderDays: t.reminderDays ?? undefined, sendToAccounting: on,
+      fields: t.fields.map((f: any) => ({ fieldKey: f.fieldKey, label: f.label, fieldType: f.fieldType, isRequired: f.isRequired, options: f.options ?? undefined })),
+      requiredDocuments: t.requiredDocuments.map((d: any) => ({ category: d.category, name: d.name, isRequired: d.isRequired })),
+    });
+    await as('admin').put(`/config/task-types/${t.id}`, body(true)).expect(200);
+    const on = (await as('admin').get('/config/task-types')).body;
+    expect(on.find((x: any) => x.id === t.id).isProduction).toBe(true);
+    expect(on.find((x: any) => x.id === ids.THUONG_XUYEN).isProduction).toBe(true);
+    await as('admin').put(`/config/task-types/${t.id}`, body(false)).expect(200);
+    const off = (await as('admin').get('/config/task-types')).body;
+    expect(off.filter((x: any) => x.isProduction).map((x: any) => x.id)).toEqual([ids.THUONG_XUYEN]);
+  });
+
   it('thêm khách hàng; mã viết tắt không được trùng', async () => {
     const r = await as('tp.kinhdoanh').post('/customers', { code: 'htv', name: 'Đài truyền hình HTV', defaultOwnerId: ids['nv.nam'], defaultCollaboratorIds: [ids['nv.linh'], ids['nv.nam']] });
     expect(r.status).toBe(201);
