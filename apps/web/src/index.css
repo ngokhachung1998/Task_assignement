@@ -1,0 +1,71 @@
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+@import 'tailwindcss';
+
+/* Bộ token: "phiếu giao việc" — giấy sáng màu lạnh, chữ xanh mực, con dấu đỏ cho phê duyệt */
+@theme {
+  --font-sans: 'Be Vietnam Pro', system-ui, sans-serif;
+  --color-ink: #1f3a5f;
+  --color-ink-600: #2a4b75;
+  --color-ink-50: #eef2f7;
+  --color-ink-100: #dce4ee;
+  --color-paper: #f6f8fb;
+  --color-lead: #2b2f36;
+  --color-muted: #5b6675;
+  --color-line: #dfe4ea;
+  --color-seal: #b3261e;
+  --color-seal-50: #fbecea;
+  --color-jade: #2e7d5b;
+  --color-jade-50: #e7f3ed;
+  --color-amber: #a86a12;
+  --color-amber-50: #fbf1e1;
+  --color-sky: #2563a8;
+  --color-sky-50: #e8f0fa;
+  --color-plum: #6b5b95;
+  --color-plum-50: #efecf5;
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.04), 0 1px 3px rgb(16 24 40 / 0.03);
+}
+
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 5rem; }
+::selection { background: var(--color-sky-50); color: var(--color-ink); }
+body { @apply bg-paper text-lead font-sans antialiased; font-size: 15px; line-height: 1.5; }
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--color-sky); outline-offset: 2px; }
+
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-md px-3.5 min-h-10 text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 cursor-pointer; }
+@utility btn-primary { @apply btn bg-ink text-white shadow-sm hover:bg-ink-600; }
+@utility btn-secondary { @apply btn bg-white text-lead border border-line shadow-[var(--shadow-card)] hover:bg-ink-50 hover:border-ink-100; }
+@utility btn-ghost { @apply btn text-muted hover:bg-ink-50 hover:text-lead; }
+@utility btn-danger { @apply btn bg-seal text-white shadow-sm hover:bg-[#9a1f18]; }
+@utility btn-success { @apply btn bg-jade text-white shadow-sm hover:bg-[#256a4c]; }
+@utility input { @apply w-full rounded-md border border-line bg-white px-3 min-h-10 text-base sm:text-[15px] text-lead placeholder:text-muted/80 transition-[border-color,box-shadow] duration-150 hover:border-ink-100 focus:border-sky focus:outline-none focus:ring-3 focus:ring-sky/20 disabled:bg-paper disabled:text-muted; }
+@utility textarea { @apply input py-2 min-h-24; }
+@utility label { @apply block text-sm font-medium text-lead mb-1.5; }
+@utility card { @apply bg-white border border-line rounded-xl shadow-[var(--shadow-card)]; }
+@utility th { @apply px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wide text-muted bg-paper whitespace-nowrap; }
+@utility td { @apply px-3 py-2.5 text-sm border-t border-line align-top; }
+
+/* Con dấu phê duyệt — khoảnh khắc chuyển động duy nhất */
+@keyframes stamp {
+  0% { transform: scale(1.8) rotate(-14deg); opacity: 0; }
+  60% { transform: scale(0.94) rotate(-8deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+}
+.seal-stamp { animation: stamp 420ms cubic-bezier(.2,.8,.3,1) both; }
+
+/* Xuất hiện nhẹ cho hộp thoại, menu thả xuống và thông báo nhanh */
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+.modal-in { animation: rise 180ms cubic-bezier(.2,.8,.3,1) both; }
+.pop-in { animation: rise 140ms ease-out both; }
+.toast-in { animation: rise 200ms ease-out both; }
+.fade-in { animation: fade 160ms ease-out both; }
+.drawer-in { animation: slide 200ms cubic-bezier(.2,.8,.3,1) both; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .seal-stamp { animation: none; transform: rotate(-8deg); }
+  .modal-in, .pop-in, .toast-in, .fade-in, .drawer-in { animation: none; }
+  * { transition: none !important; }
+}
