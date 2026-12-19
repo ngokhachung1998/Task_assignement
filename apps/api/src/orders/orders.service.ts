@@ -21,8 +21,9 @@ export const ORDER_STAGE_LABEL: Record<OrderStage, string> = {
 };
 
 /** Giai đoạn ban đầu khi gắn khách hàng cho một công việc (việc cũ đã hoàn thành thì coi như đã sản xuất xong) */
-export function initialStage(status: TaskStatus): OrderStage {
-  return status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
+/** Gắn khách hàng: việc chờ người bấm Đề nghị xuất hóa đơn mới sang kế toán (kể cả việc đã xong) */
+export function initialStage(_status: TaskStatus): OrderStage {
+  return 'PRODUCTION';
 }
 
 const ORDER_PREFIXES = [['don', 'dat', 'hang'], ['don', 'hang'], ['dat', 'hang'], ['dh']];

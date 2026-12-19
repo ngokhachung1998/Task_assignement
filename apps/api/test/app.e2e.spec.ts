@@ -885,13 +885,18 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     expect((await as('nv.lan').get(`/tasks/${plain.body.items[0].id}`)).status).toBe(404);
   });
 
-  it('duyệt hoàn thành thì luôn tự sang mục Hóa đơn và báo phòng kế toán', async () => {
+  it('duyệt hoàn thành không tự sang kế toán; bấm Đề nghị xuất hóa đơn mới sang mục Hóa đơn và báo phòng kế toán', async () => {
     await as('nv.nam').post(`/tasks/${orderId}/accept`).expect(200);
     await as('nv.nam').post(`/tasks/${orderId}/submit`, { summary: 'Đã sản xuất xong' }).expect(200);
     const ok = await as('tp.kinhdoanh').post(`/tasks/${orderId}/approve`, {});
     expect(ok.status).toBe(200);
-    const t = await as('tp.kinhdoanh').get(`/tasks/${orderId}`);
+    let t = await as('tp.kinhdoanh').get(`/tasks/${orderId}`);
     expect(t.body.status).toBe('COMPLETED');
+    expect(t.body.orderStage).toBe('PRODUCTION');
+    expect(await prisma.notification.count({ where: { taskId: orderId, type: 'ORDER_HANDOVER' } })).toBe(0);
+    expect(t.body.can.handoverProduction).toBe(true);
+    await as('nv.nam').post(`/tasks/${orderId}/order/handover`).expect(200);
+    t = await as('tp.kinhdoanh').get(`/tasks/${orderId}`);
     expect(t.body.orderStage).toBe('AWAITING_INVOICE');
     expect(t.body.productionDoneAt).toBeTruthy();
     expect(t.body.can.handoverProduction).toBe(false);

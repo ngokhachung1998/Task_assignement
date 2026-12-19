@@ -125,7 +125,7 @@ export class TaskAccessService {
       supplement: view && ((open && (isAssigner || editAny || worker)) || accountingWork),
       handoverProduction:
         view && !task.parentTaskId && !!task.customerId && s !== 'CANCELLED' && (worker || controller) &&
-        ((task.orderStage === 'PRODUCTION' && s !== 'COMPLETED') || !task.orderStage),
+        (task.orderStage === 'PRODUCTION' || !task.orderStage),
       uploadDraftInvoice: view && !!task.orderStage && task.orderStage !== 'INVOICED' && s !== 'CANCELLED' && (isAccountant || editAny),
       approveDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftApprovedAt && !task.draftRejectedAt && draftReviewer,
       rejectDraft: view && task.orderStage === 'AWAITING_INVOICE' && s !== 'CANCELLED' && !task.draftRejectedAt && draftReviewer,

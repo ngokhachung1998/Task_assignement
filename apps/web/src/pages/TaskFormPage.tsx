@@ -395,7 +395,7 @@ export function TaskFormPage() {
           </select>
         </Field>
         {isProduction && !existing.data?.parentTaskId && (
-          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? (needsInvoice ? 'Xong việc sẽ chuyển phòng kế toán để xuất hóa đơn' : 'Việc gắn khách hàng để theo dõi, không chuyển phòng kế toán') : 'Bỏ trống nếu không phải đơn hàng'}>
+          <Field label="Khách hàng (đơn hàng của công ty nào)" className="sm:col-span-2" hint={customer ? (needsInvoice ? 'Khi cần hóa đơn, bấm Đề nghị xuất hóa đơn trong việc để chuyển phòng kế toán' : 'Việc gắn khách hàng để theo dõi, kế toán không thấy việc này') : 'Bỏ trống nếu không phải đơn hàng'}>
             <div className="flex gap-2">
               <select className="input" value={customerId} onChange={(e) => applyCustomer(e.target.value)} aria-label="Khách hàng">
                 <option value="">— Không phải đơn hàng —</option>

@@ -889,7 +889,7 @@ function InvoiceCard({ t }: { t: any }) {
       {!t.orderStage ? (
         <p className="rounded-md bg-ink-50 px-3 py-2 text-sm text-muted">Việc này chưa cần xuất hóa đơn. Khi cần, bấm Đề nghị xuất hóa đơn để chuyển phòng kế toán.</p>
       ) : rank < 0 ? (
-        <p className="rounded-md bg-ink-50 px-3 py-2 text-sm text-muted">Việc đang làm. Duyệt hoàn thành xong sẽ tự chuyển sang kế toán làm hóa đơn.</p>
+        <p className="rounded-md bg-ink-50 px-3 py-2 text-sm text-muted">Chưa chuyển phòng kế toán. Khi cần hóa đơn, bấm Đề nghị xuất hóa đơn.</p>
       ) : (
         <ol className="relative space-y-3 border-l border-line pl-4">
           {steps.map((s, i) => {
@@ -984,7 +984,7 @@ function InvoiceCard({ t }: { t: any }) {
           <button className="btn-success" onClick={() => setDlg('invoice')}><FileText className="size-4" /> Đã ký, xác nhận xuất hóa đơn</button>
         )}
         {can.invoice && !t.hasDraftInvoice && <button className="btn-ghost" onClick={() => { setErr(null); setDlg('none'); }}>Không cần hóa đơn</button>}
-        {can.handoverProduction && <button className={t.orderStage ? 'btn-secondary' : 'btn-primary'} onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị xuất hóa đơn</button>}
+        {can.handoverProduction && <button className="btn-primary" onClick={() => { setErr(null); setDlg('handover'); }}><Send className="size-4" /> Đề nghị xuất hóa đơn</button>}
         {can.reportWrongInvoice && <button className="btn-secondary text-seal" onClick={() => setDlg('wrong')}><AlertTriangle className="size-4" /> Báo hóa đơn sai</button>}
         {can.undoInvoice && <button className="btn-ghost" onClick={() => setDlg('undo')}><Undo2 className="size-4" /> Hoàn tác</button>}
         {step === 'NO_DRAFT' && !can.uploadDraftInvoice && <p className="text-center text-xs text-muted">Đang chờ kế toán tải hóa đơn nháp.</p>}
@@ -1000,7 +1000,6 @@ function InvoiceCard({ t }: { t: any }) {
       >
         <ErrorBox error={err} />
         <p className="text-sm">Đề nghị phòng kế toán xuất hóa đơn cho việc {t.code} của <b className="font-medium">{t.customer?.name}</b>. Kế toán được báo và thấy việc trong mục <b className="font-medium">Hóa đơn</b>; công việc vẫn tiếp tục như bình thường.</p>
-        {t.orderStage && <p className="mt-2 text-sm text-muted">Việc được duyệt hoàn thành sẽ tự sang kế toán, không cần bấm nút này.</p>}
       </Modal>
       <Modal
         open={dlg === 'none'}

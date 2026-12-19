@@ -199,7 +199,7 @@ function GeneralTab() {
                 ))}
               </div>
             </Field>
-            <p className="self-end pb-2 text-sm text-muted">Việc có khách hàng được duyệt hoàn thành sẽ tự sang mục Hóa đơn của phòng kế toán.</p>
+            <p className="self-end pb-2 text-sm text-muted">Việc có khách hàng chỉ sang mục Hóa đơn của phòng kế toán khi có người bấm Đề nghị xuất hóa đơn.</p>
           </>
         )}
       </SettingsSection>

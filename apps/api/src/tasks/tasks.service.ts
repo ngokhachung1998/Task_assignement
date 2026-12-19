@@ -635,7 +635,7 @@ export class TasksService {
         const c = await this.prisma.customer.findUnique({ where: { id: dto.customerId } });
         if (!c || !c.isActive) throw badRequest('Khách hàng không tồn tại hoặc đã ngừng sử dụng');
         data.customerId = dto.customerId;
-        if (!before.orderStage) data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
+        if (!before.orderStage) data.orderStage = 'PRODUCTION';
       } else {
         Object.assign(data, { customerId: null, orderStage: null, productionDoneAt: null, productionDoneBy: null, invoicedAt: null, invoicedBy: null, invoiceNo: null, invoiceDocumentId: null, draftApprovedAt: null, draftApprovedBy: null, noInvoice: false, draftRejectedAt: null, draftRejectedBy: null, draftRejectReason: null });
       }
@@ -649,7 +649,7 @@ export class TasksService {
         data.orderStage = null;
         changes.needsInvoice = { from: true, to: false };
       } else if (dto.needsInvoice && !stage) {
-        data.orderStage = before.status === 'COMPLETED' ? 'AWAITING_INVOICE' : 'PRODUCTION';
+        data.orderStage = 'PRODUCTION';
         changes.needsInvoice = { from: false, to: true };
       }
     }
