@@ -348,7 +348,7 @@ export function TaskFormPage() {
         taskId = r.id;
         if (rememberDefaults && customer && ownerNow) {
           const collabIds = [...new Set([...assignees, ...collabs])].filter((x) => x !== ownerNow);
-          await api.put(`/customers/${customer.id}`, { ...customer, defaultOwnerId: ownerNow, defaultCollaboratorIds: collabIds })
+          await api.put(`/customers/${customer.id}`, { name: customer.name, defaultOwnerId: ownerNow, defaultCollaboratorIds: collabIds })
             .then(() => qc.invalidateQueries({ queryKey: ['customers'] }))
             .catch((e) => toast(`Không lưu được người phụ trách mặc định: ${e.message}`, 'err'));
         }
