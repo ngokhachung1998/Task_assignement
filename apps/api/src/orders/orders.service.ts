@@ -108,7 +108,9 @@ export class OrdersService {
       data: { orderStage: 'AWAITING_INVOICE', productionDoneAt: new Date(), productionDoneBy: actorId, rowVersion: { increment: 1 } },
     });
     if (!r.count) return false;
-    // Kế toán xem đơn qua mục Hóa đơn, không thêm làm người phối hợp (tránh nhận nhắc hạn của người làm)
+    // Thêm nhân sự phòng kế toán vào công việc ở vai trò Theo dõi: thấy việc, nhận cập nhật, không nhận nhắc hạn của người làm
+    const accountants = await this.scope.accountantUserIds();
+    if (accountants.length) await tx.taskWatcher.createMany({ data: accountants.map((userId) => ({ taskId, userId })), skipDuplicates: true });
     await this.audit.log(
       { actorId, action: 'order.handover', entityType: 'task', entityId: taskId, taskId, before: { stage: 'PRODUCTION' }, after: { stage: 'AWAITING_INVOICE', auto }, meta },
       tx,

@@ -906,6 +906,9 @@ describe('Đơn hàng theo khách hàng: sản xuất → kế toán xuất hóa
     }
     // kế toán không bị thêm làm người phối hợp (không nhận nhắc hạn của người làm)
     expect(await prisma.taskParticipant.count({ where: { taskId: orderId, userId: { in: [ids['nv.lan'], ids['tp.ketoan']] } } })).toBe(0);
+    // nhân sự phòng kế toán được thêm vào công việc ở vai trò Theo dõi
+    const w = await prisma.taskWatcher.findMany({ where: { taskId: orderId } });
+    expect(w.map((x) => x.userId)).toEqual(expect.arrayContaining([ids['nv.lan'], ids['nv.tuan'], ids['tp.ketoan']]));
     const me = await as('nv.lan').get('/auth/me');
     expect(me.body.isAccountant).toBe(true);
     const inbox = await as('nv.lan').get('/tasks?view=invoice');
